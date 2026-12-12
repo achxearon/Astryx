@@ -112,6 +112,9 @@ fn app_icon() -> egui::IconData {
 
 fn main() -> eframe::Result<()> {
     launch::load_data_dir();
+    if presence::run_helper() {
+        return Ok(());
+    }
     selfupdate::cleanup();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -647,6 +650,10 @@ impl NebulaApp {
 }
 
 impl eframe::App for NebulaApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.presence.hand_off();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_appearance(ctx);
         self.paint_ambient(ctx);
@@ -724,7 +731,8 @@ impl eframe::App for NebulaApp {
             .filter(|_| self.page == Page::Instance)
             .and_then(|dir| self.instances.iter().find(|i| &i.dir == dir))
             .map(|i| format!("{} · {}", i.name, i.mc_version));
-        self.presence.update(self.config.discord_presence, viewing);
+        self.presence
+            .update(self.config.discord_presence, self.config.keep_presence, viewing);
 
         if self.page != previous_page {
             if !self.is_any_launch_active() {

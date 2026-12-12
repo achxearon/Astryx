@@ -1709,7 +1709,7 @@ impl NebulaApp {
                 );
                 let mut enabled = !entry.file.ends_with(".disabled");
                 let (tex, jar_name, jar_version) = match &instance_dir_path {
-                    Some(p) => self.mod_icons.get(p, &entry.file, ctx),
+                    Some(p) => self.mod_icons.get(p, &entry.file, &entry.project_id, ctx),
                     None => (None, None, None),
                 };
                 let local = entry.project_id.is_empty();

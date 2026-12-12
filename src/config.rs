@@ -75,7 +75,7 @@ pub struct Config {
     pub window_height: u32,
     #[serde(default)]
     pub last_played: String,
-    /// User-supplied CurseForge API key (never hardcoded).
+    /// Optional override for the CurseForge key built into the release.
     #[serde(default)]
     pub curseforge_key: String,
     /// Accent colour preset name, or "Custom".
@@ -122,7 +122,18 @@ fn path() -> Result<PathBuf> {
     Ok(launch::data_dir()?.join("config.json"))
 }
 
+/// Set `CURSEFORGE_API_KEY` when building. Never committed to the repo.
+pub const BUNDLED_CF_KEY: Option<&str> = option_env!("CURSEFORGE_API_KEY");
+
 impl Config {
+    /// The user's key if set, else the one supplied at build time.
+    pub fn cf_key(&self) -> String {
+        match self.curseforge_key.trim() {
+            "" => BUNDLED_CF_KEY.unwrap_or("").to_string(),
+            key => key.to_string(),
+        }
+    }
+
     pub fn load() -> Self {
         let mut config: Config = path()
             .ok()

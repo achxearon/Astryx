@@ -958,10 +958,10 @@ impl NebulaApp {
         // Nothing searched yet: load the most popular mods for this instance.
         if self.mod_query.trim().is_empty() && !self.mod_searching {
             if let Some((dir, _, loader)) = &target {
-                let key = format!("{dir}|{}|{}", self.mod_curseforge, self.config.curseforge_key.is_empty());
+                let key = format!("{dir}|{}|{}", self.mod_curseforge, self.config.cf_key().is_empty());
                 if self.mod_rec_key != key && loader != "Vanilla" {
                     self.mod_rec_key = key;
-                    if !(self.mod_curseforge && self.config.curseforge_key.trim().is_empty()) {
+                    if !(self.mod_curseforge && self.config.cf_key().is_empty()) {
                         self.start_mod_search(ctx.clone());
                     }
                 }
@@ -971,7 +971,7 @@ impl NebulaApp {
             ui.label(
                 RichText::new(if self.mod_searching {
                     "Loading mods..."
-                } else if self.mod_curseforge && self.config.curseforge_key.trim().is_empty() {
+                } else if self.mod_curseforge && self.config.cf_key().is_empty() {
                     "Add your CurseForge API key in Settings to browse CurseForge."
                 } else {
                     "No mods found."
@@ -2067,18 +2067,20 @@ impl NebulaApp {
             &mut self.config.close_after_launch,
         );
 
-        // ----- Services -----------------------------------------------
-        section_title(ui, "Services");
-        field_label(ui, "CurseForge API key");
-        ui.add_space(2.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut self.config.curseforge_key)
-                .password(true)
-                .hint_text("Optional, from console.curseforge.com")
-                .margin(Vec2::new(14.0, 12.0))
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(8.0);
+        if crate::config::BUNDLED_CF_KEY.is_none_or(str::is_empty) {
+            // ----- Services -----------------------------------------------
+            section_title(ui, "Services");
+            field_label(ui, "CurseForge API key");
+            ui.add_space(2.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.config.curseforge_key)
+                    .password(true)
+                    .hint_text("Optional, from console.curseforge.com")
+                    .margin(Vec2::new(14.0, 12.0))
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(8.0);
+        }
 
         if before != self.config {
             if let Err(e) = self.config.save() {

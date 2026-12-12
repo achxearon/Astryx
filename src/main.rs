@@ -923,7 +923,7 @@ impl NebulaApp {
             return;
         }
         let use_cf = self.mod_curseforge;
-        let cf_key = self.config.curseforge_key.clone();
+        let cf_key = self.config.cf_key();
         if use_cf && cf_key.trim().is_empty() {
             self.status = "Add your CurseForge API key in Settings first.".to_string();
             return;
@@ -976,7 +976,7 @@ impl NebulaApp {
 
         let launch_id = id;
         let tx = tx.clone();
-        let cf_key = self.config.curseforge_key.clone();
+        let cf_key = self.config.cf_key();
         thread::spawn(move || {
             let _ = (|| -> Result<()> {
                 let installed = if project_id.starts_with(curseforge::ID_PREFIX) {

@@ -41,6 +41,8 @@ pub struct Session {
     pub uuid: String,
     pub name: String,
     pub expires_at: u64,
+    /// Offline ("cracked") account: no Microsoft login, no token.
+    pub offline: bool,
 }
 
 pub enum AuthEvent {
@@ -55,6 +57,17 @@ struct StoredAuth {
     expires_at: u64,
     uuid: String,
     name: String,
+    #[serde(default)]
+    offline: bool,
+}
+
+/// All saved accounts plus the uuid of the active one.
+#[derive(Serialize, Deserialize, Default)]
+struct Store {
+    #[serde(default)]
+    active: String,
+    #[serde(default)]
+    accounts: Vec<StoredAuth>,
 }
 
 #[derive(Deserialize)]
@@ -154,55 +167,190 @@ fn set_mode(_path: &Path, _mode: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn load_session() -> Result<Option<Session>> {
-    let path = auth_path()?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let text = match fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(_) => return Ok(None), // unreadable/corrupt: treat as signed out
-    };
-    let stored: StoredAuth = match serde_json::from_str(&text) {
-        Ok(s) => s,
-        Err(_) => return Ok(None),
-    };
-    Ok(Some(Session {
-        access_token: stored.access_token,
-        refresh_token: stored.refresh_token,
-        uuid: stored.uuid,
-        name: stored.name,
-        expires_at: stored.expires_at,
-    }))
+fn accounts_path() -> Result<PathBuf> {
+    Ok(launch::data_dir()?.join("auth").join("accounts.json"))
 }
 
-pub fn save_session(session: &Session) -> Result<()> {
-    let path = auth_path()?;
+fn to_session(a: &StoredAuth) -> Session {
+    Session {
+        access_token: a.access_token.clone(),
+        refresh_token: a.refresh_token.clone(),
+        uuid: a.uuid.clone(),
+        name: a.name.clone(),
+        expires_at: a.expires_at,
+        offline: a.offline,
+    }
+}
+
+fn to_stored(s: &Session) -> StoredAuth {
+    StoredAuth {
+        refresh_token: s.refresh_token.clone(),
+        access_token: s.access_token.clone(),
+        expires_at: s.expires_at,
+        uuid: s.uuid.clone(),
+        name: s.name.clone(),
+        offline: s.offline,
+    }
+}
+
+fn write_store(store: &Store) -> Result<()> {
+    let path = accounts_path()?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).context("failed to create auth dir")?;
         set_mode(parent, 0o700)?;
     }
-    let stored = StoredAuth {
-        refresh_token: session.refresh_token.clone(),
-        access_token: session.access_token.clone(),
-        expires_at: session.expires_at,
-        uuid: session.uuid.clone(),
-        name: session.name.clone(),
-    };
-    let text = serde_json::to_string_pretty(&stored).context("failed to encode session")?;
-    let mut f = fs::File::create(&path).context("failed to create session file")?;
+    let text = serde_json::to_string_pretty(store).context("failed to encode accounts")?;
+    let mut f = fs::File::create(&path).context("failed to create accounts file")?;
     f.write_all(text.as_bytes())
-        .context("failed to write session file")?;
+        .context("failed to write accounts file")?;
     set_mode(&path, 0o600)?;
     Ok(())
 }
 
-pub fn clear_session() -> Result<()> {
-    let path = auth_path()?;
-    if path.exists() {
-        fs::remove_file(&path).context("failed to remove session file")?;
+/// Loads the account list; a single-account `session.json` from older
+/// versions is migrated into it (and removed).
+fn load_store() -> Store {
+    if let Some(store) = accounts_path()
+        .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<Store>(&t).ok())
+    {
+        return store;
+    }
+    let mut store = Store::default();
+    if let Ok(legacy) = auth_path() {
+        if let Some(old) = fs::read_to_string(&legacy)
+            .ok()
+            .and_then(|t| serde_json::from_str::<StoredAuth>(&t).ok())
+        {
+            store.active = old.uuid.clone();
+            store.accounts.push(old);
+            if write_store(&store).is_ok() {
+                let _ = fs::remove_file(&legacy);
+            }
+        }
+    }
+    store
+}
+
+fn active_of(store: &Store) -> Option<&StoredAuth> {
+    store
+        .accounts
+        .iter()
+        .find(|a| a.uuid == store.active)
+        .or_else(|| store.accounts.first())
+}
+
+/// The active account, if any.
+pub fn load_session() -> Result<Option<Session>> {
+    let store = load_store();
+    Ok(active_of(&store).map(to_session))
+}
+
+/// Every saved account.
+pub fn list_accounts() -> Vec<Session> {
+    load_store().accounts.iter().map(to_session).collect()
+}
+
+/// Saves the account (replacing one with the same uuid) and makes it active.
+pub fn save_session(session: &Session) -> Result<()> {
+    let mut store = load_store();
+    let stored = to_stored(session);
+    match store.accounts.iter_mut().find(|a| a.uuid == stored.uuid) {
+        Some(existing) => *existing = stored,
+        None => store.accounts.push(stored),
+    }
+    store.active = session.uuid.clone();
+    write_store(&store)
+}
+
+/// Updates an existing account's tokens without changing which one is active.
+fn update_session(session: &Session) -> Result<()> {
+    let mut store = load_store();
+    if let Some(existing) = store.accounts.iter_mut().find(|a| a.uuid == session.uuid) {
+        *existing = to_stored(session);
+        write_store(&store)?;
     }
     Ok(())
+}
+
+/// Makes the account active and returns it.
+pub fn set_active(uuid: &str) -> Result<Option<Session>> {
+    let mut store = load_store();
+    if !store.accounts.iter().any(|a| a.uuid == uuid) {
+        return Ok(None);
+    }
+    store.active = uuid.to_string();
+    write_store(&store)?;
+    Ok(active_of(&store).map(to_session))
+}
+
+/// Removes one account. If it was active, the first remaining one becomes active.
+pub fn remove_account(uuid: &str) -> Result<()> {
+    let mut store = load_store();
+    store.accounts.retain(|a| a.uuid != uuid);
+    if store.active == uuid {
+        store.active = store
+            .accounts
+            .first()
+            .map(|a| a.uuid.clone())
+            .unwrap_or_default();
+    }
+    write_store(&store)
+}
+
+/// Removes the active account.
+pub fn clear_session() -> Result<()> {
+    match load_session()? {
+        Some(session) => remove_account(&session.uuid),
+        None => Ok(()),
+    }
+}
+
+/// Same uuid vanilla servers give an offline-mode player (undashed).
+pub fn offline_uuid(name: &str) -> String {
+    use md5::{Digest, Md5};
+    let mut hasher = Md5::new();
+    hasher.update(format!("OfflinePlayer:{name}").as_bytes());
+    let mut b: [u8; 16] = hasher.finalize().into();
+    b[6] = (b[6] & 0x0f) | 0x30;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+pub fn validate_offline_name(name: &str) -> Result<()> {
+    if !(3..=16).contains(&name.len()) {
+        bail!("Username must be 3 to 16 characters.");
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        bail!("Use only letters, numbers and underscores.");
+    }
+    Ok(())
+}
+
+/// Adds an offline account and makes it active.
+pub fn add_offline(name: &str) -> Result<Session> {
+    let name = name.trim();
+    validate_offline_name(name)?;
+    let session = Session {
+        access_token: "0".to_string(),
+        refresh_token: None,
+        uuid: offline_uuid(name),
+        name: name.to_string(),
+        expires_at: u64::MAX,
+        offline: true,
+    };
+    save_session(&session)?;
+    Ok(session)
+}
+
+/// Value for the game's `--userType` argument.
+pub fn user_type(session: &Session) -> &'static str {
+    if session.offline {
+        "legacy"
+    } else {
+        "msa"
+    }
 }
 
 fn begin_device_login(client: &reqwest::blocking::Client) -> Result<DeviceCode> {
@@ -393,6 +541,7 @@ fn authenticate_minecraft(client: &reqwest::blocking::Client, msa_token: &str) -
         uuid: profile.id,
         name: profile.name,
         expires_at: now_secs() + login.expires_in,
+        offline: false,
     })
 }
 
@@ -420,7 +569,7 @@ fn refresh_msa_token(
 
 /// Returns a session that is valid for at least the next minute, refreshing if needed.
 pub fn ensure_valid(session: &Session) -> Result<Session> {
-    if session.expires_at > now_secs() + 60 {
+    if session.offline || session.expires_at > now_secs() + 60 {
         return Ok(session.clone());
     }
     let refresh_token = session
@@ -431,7 +580,7 @@ pub fn ensure_valid(session: &Session) -> Result<Session> {
     let (msa_token, new_refresh) = refresh_msa_token(&client, refresh_token)?;
     let mut fresh = authenticate_minecraft(&client, &msa_token)?;
     fresh.refresh_token = new_refresh.or_else(|| session.refresh_token.clone());
-    save_session(&fresh)?;
+    update_session(&fresh)?;
     Ok(fresh)
 }
 
@@ -472,4 +621,22 @@ pub fn spawn_login() -> Receiver<AuthEvent> {
         let _ = tx.send(AuthEvent::Done(result));
     });
     rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_uuid_matches_vanilla() {
+        assert_eq!(offline_uuid("Notch"), "b50ad385829d3141a2167e7d7539ba7f");
+    }
+
+    #[test]
+    fn offline_name_rules() {
+        assert!(validate_offline_name("Steve_1").is_ok());
+        assert!(validate_offline_name("ab").is_err());
+        assert!(validate_offline_name("has space").is_err());
+        assert!(validate_offline_name("seventeen_chars_xx").is_err());
+    }
 }

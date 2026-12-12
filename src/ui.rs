@@ -992,7 +992,7 @@ impl NebulaApp {
         const MARGIN: f32 = 14.0;
         const CARD_H: f32 = 164.0;
         const BTN_H: f32 = 34.0;
-        let col_w = ((ui.available_width() - GAP * (COLS as f32 - 1.0)) / COLS as f32).floor();
+        let col_w = ((ui.available_width() - 12.0 - GAP * (COLS as f32 - 1.0)) / COLS as f32).floor();
         let inner_w = col_w - MARGIN * 2.0 - 2.0;
         let top_h = CARD_H - MARGIN * 2.0 - 2.0 - BTN_H - 8.0;
         ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
@@ -1009,6 +1009,8 @@ impl NebulaApp {
                         .stroke(Stroke::new(1.0_f32, BORDER))
                         .inner_margin(egui::Margin::same(MARGIN))
                         .show(ui, |ui| {
+                          // Frame inherits the row's horizontal layout; force a column.
+                          ui.vertical(|ui| {
                             ui.set_width(inner_w);
                             ui.allocate_ui_with_layout(
                                 Vec2::new(inner_w, top_h),
@@ -1079,6 +1081,7 @@ impl NebulaApp {
                             {
                                 install = Some((hit.project_id.clone(), hit.title.clone()));
                             }
+                          });
                         });
                 }
             });

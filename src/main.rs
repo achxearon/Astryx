@@ -108,6 +108,7 @@ fn app_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
+    launch::load_data_dir();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
@@ -254,6 +255,10 @@ struct NebulaApp {
     session: Option<auth::Session>,
     accounts: Vec<auth::Session>,
     accounts_open: bool,
+    onboarding: bool,
+    onboarding_path: String,
+    onboarding_err: String,
+    onboarding_pick: Option<Receiver<Option<std::path::PathBuf>>>,
     offline_open: bool,
     offline_name: String,
     offline_err: String,
@@ -449,6 +454,12 @@ impl NebulaApp {
             session,
             accounts: auth::list_accounts(),
             accounts_open: false,
+            onboarding: launch::needs_onboarding(),
+            onboarding_path: launch::default_data_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            onboarding_err: String::new(),
+            onboarding_pick: None,
             offline_open: false,
             offline_name: String::new(),
             offline_err: String::new(),
@@ -597,6 +608,10 @@ impl eframe::App for NebulaApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_appearance(ctx);
         self.paint_ambient(ctx);
+        if self.onboarding {
+            self.onboarding_ui(ctx);
+            return;
+        }
         if !self.initial_fetch_started && self.versions.is_empty() && !self.loading_versions {
             self.initial_fetch_started = true;
             self.start_refresh(ctx.clone());

@@ -131,13 +131,73 @@ pub struct LaunchPlan {
     pub height: u32,
 }
 
+static DATA_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Platform default, used until the user picks a location.
+pub fn default_data_dir() -> Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("dev", "nebula", "Nebula")
+        .context("could not determine data directory")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+/// Small file in the config dir remembering the chosen data folder. It cannot
+/// live inside the data folder itself.
+fn location_file() -> Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("dev", "nebula", "Nebula")
+        .context("could not determine config directory")?;
+    Ok(dirs.config_dir().join("location.txt"))
+}
+
 pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("NEBULA_DATA_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    let dirs = directories::ProjectDirs::from("dev", "nebula", "Nebula")
-        .context("could not determine data directory")?;
-    Ok(dirs.data_dir().to_path_buf())
+    if let Some(dir) = DATA_DIR_OVERRIDE.lock().ok().and_then(|g| g.clone()) {
+        return Ok(dir);
+    }
+    default_data_dir()
+}
+
+/// Applies the saved location. Call once at startup.
+pub fn load_data_dir() {
+    let saved = location_file()
+        .ok()
+        .and_then(|f| fs::read_to_string(f).ok())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if let (Some(dir), Ok(mut guard)) = (saved, DATA_DIR_OVERRIDE.lock()) {
+        *guard = Some(PathBuf::from(dir));
+    }
+}
+
+/// True on a first launch: no saved location and no existing install.
+pub fn needs_onboarding() -> bool {
+    if std::env::var_os("NEBULA_DATA_DIR").is_some() {
+        return false;
+    }
+    let saved = location_file().is_ok_and(|f| f.exists());
+    let existing = default_data_dir().is_ok_and(|d| d.join("config.json").exists());
+    !saved && !existing
+}
+
+/// Validates, creates and remembers the data folder.
+pub fn set_data_dir(dir: &Path) -> Result<()> {
+    if !dir.is_absolute() {
+        bail!("Enter a full path, such as /home/you/Nebula.");
+    }
+    fs::create_dir_all(dir).with_context(|| format!("Could not create {}.", dir.display()))?;
+    let probe = dir.join(".nebula-write-test");
+    fs::write(&probe, b"").context("That folder is not writable.")?;
+    let _ = fs::remove_file(&probe);
+    let file = location_file()?;
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).context("Could not save the location.")?;
+    }
+    fs::write(&file, dir.to_string_lossy().as_bytes()).context("Could not save the location.")?;
+    if let Ok(mut guard) = DATA_DIR_OVERRIDE.lock() {
+        *guard = Some(dir.to_path_buf());
+    }
+    Ok(())
 }
 
 pub fn instance_dir(version_id: &str) -> Result<PathBuf> {

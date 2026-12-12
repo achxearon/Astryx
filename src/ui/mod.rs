@@ -7,6 +7,7 @@ mod detail;
 mod home;
 mod mods;
 mod new_instance;
+mod onboarding;
 mod popups;
 mod settings;
 mod sidebar;

@@ -49,7 +49,11 @@ impl NebulaApp {
                 self.mod_rx = None;
                 match res {
                     Ok(hits) => {
-                        self.status = format!("Found {} mods.", hits.len());
+                        if self.page == Page::Mods {
+                            self.status = format!("Found {} mods.", hits.len());
+                        } else {
+                            self.status.clear();
+                        }
                         self.mod_results = hits;
                     }
                     Err(e) => self.status = format!("Mod search error: {e:#}"),

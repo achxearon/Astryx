@@ -146,34 +146,6 @@ fn pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
     )
 }
 
-fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click());
-    if selected {
-        ui.painter().rect_filled(rect, Rounding::ZERO, CARD_HI);
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
-    }
-    let color = if selected {
-        TEXT
-    } else if response.hovered() {
-        Color32::from_rgb(200, 200, 208)
-    } else {
-        MUTED
-    };
-    ui.painter().text(
-        egui::pos2(rect.left() + 14.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14.0),
-        color,
-    );
-    ui.add_space(2.0);
-    let clicked = response.clicked();
-    response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    clicked
-}
-
 fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
     if response.clicked() {

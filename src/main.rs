@@ -615,9 +615,9 @@ impl eframe::App for NebulaApp {
 
         let previous_page = self.page;
 
+        self.bottom_bar(ctx);
         self.sidebar(ctx);
         self.launch_panel(ctx);
-        self.bottom_bar(ctx);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(30.0, 24.0)))
@@ -642,6 +642,9 @@ impl eframe::App for NebulaApp {
         self.presence.update(self.config.discord_presence, viewing);
 
         if self.page != previous_page {
+            if !self.is_any_launch_active() {
+                self.status.clear();
+            }
             match self.page {
                 Page::Mods => {
                     if self.mods_instance.is_none() && !self.config.last_played.is_empty() {

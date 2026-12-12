@@ -1,5 +1,6 @@
 mod art;
 mod auth;
+mod avatar;
 mod config;
 mod curseforge;
 mod instance;
@@ -14,7 +15,7 @@ mod mojang;
 use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -23,8 +24,33 @@ use config::Config;
 
 mod ui;
 
-const ACCENT: Color32 = Color32::from_rgb(167, 139, 250);
-const ACCENT_DIM: Color32 = Color32::from_rgb(124, 58, 237);
+// Accent colours are user-configurable, so they live in atomics.
+static ACCENT_RGB: AtomicU32 = AtomicU32::new(0x00A7_8BFA);
+static ACCENT_DIM_RGB: AtomicU32 = AtomicU32::new(0x007C_3AED);
+
+fn unpack_rgb(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+fn pack_rgb(c: [u8; 3]) -> u32 {
+    ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32
+}
+
+fn accent() -> Color32 {
+    unpack_rgb(ACCENT_RGB.load(Ordering::Relaxed))
+}
+
+fn accent_dim() -> Color32 {
+    unpack_rgb(ACCENT_DIM_RGB.load(Ordering::Relaxed))
+}
+
+fn lighten(c: Color32, by: u8) -> Color32 {
+    Color32::from_rgb(
+        c.r().saturating_add(by),
+        c.g().saturating_add(by),
+        c.b().saturating_add(by),
+    )
+}
 const BG: Color32 = Color32::from_rgb(10, 10, 12);
 const PANEL: Color32 = Color32::from_rgb(10, 10, 12);
 const CARD: Color32 = Color32::from_rgba_premultiplied(18, 18, 24, 205);
@@ -117,9 +143,9 @@ fn setup_style(ctx: &egui::Context) {
     visuals.window_fill = CARD;
     visuals.extreme_bg_color = CARD;
     visuals.faint_bg_color = CARD;
-    visuals.selection.bg_fill = ACCENT_DIM;
+    visuals.selection.bg_fill = accent_dim();
     visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.hyperlink_color = ACCENT;
+    visuals.hyperlink_color = accent();
     // No sharp corners anywhere.
     visuals.window_rounding = Rounding::ZERO;
     visuals.menu_rounding = Rounding::ZERO;
@@ -144,11 +170,11 @@ fn setup_style(ctx: &egui::Context) {
     visuals.widgets.inactive.rounding = Rounding::ZERO;
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(38, 38, 43);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(38, 38, 43);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_DIM);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent_dim());
     visuals.widgets.hovered.rounding = Rounding::ZERO;
-    visuals.widgets.active.bg_fill = ACCENT_DIM;
-    visuals.widgets.active.weak_bg_fill = ACCENT_DIM;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    visuals.widgets.active.bg_fill = accent_dim();
+    visuals.widgets.active.weak_bg_fill = accent_dim();
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, accent());
     visuals.widgets.active.rounding = Rounding::ZERO;
     visuals.widgets.open.bg_fill = Color32::from_rgb(32, 32, 36);
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, BORDER);
@@ -191,7 +217,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 
 fn primary_button(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).color(Color32::WHITE).strong())
-        .fill(ACCENT_DIM)
+        .fill(accent_dim())
         .stroke(Stroke::NONE)
         .rounding(Rounding::ZERO)
         .min_size(Vec2::new(0.0, 34.0))
@@ -243,6 +269,10 @@ struct NebulaApp {
     topo_bg: Option<egui::TextureHandle>,
     art: art::Art,
     mod_icons: modicons::ModIcons,
+    head: Option<egui::TextureHandle>,
+    head_uuid: String,
+    head_rx: Option<Receiver<(String, Option<egui::ColorImage>)>>,
+    applied_accent: u64,
 
     /// Concurrent installs/launches. Replaces the old single `busy` + overlay.
     active_launches: Vec<ActiveLaunch>,
@@ -420,6 +450,10 @@ impl NebulaApp {
             topo_bg: None,
             art: art::Art::new(),
             mod_icons: modicons::ModIcons::new(),
+            head: None,
+            head_uuid: String::new(),
+            head_rx: None,
+            applied_accent: 0,
             active_launches: Vec::new(),
             next_launch_id: 0,
             launch_rx: None,
@@ -474,6 +508,51 @@ impl NebulaApp {
         };
         self.updates.clear();
         self.mod_icons.clear();
+    }
+
+    /// Applies accent colour, interface scale and cover-art settings.
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        let (accent_rgb, dim_rgb) = self.config.accent_colors();
+        let key = (1u64 << 48) | ((pack_rgb(accent_rgb) as u64) << 24) | pack_rgb(dim_rgb) as u64;
+        if key != self.applied_accent {
+            self.applied_accent = key;
+            ACCENT_RGB.store(pack_rgb(accent_rgb), Ordering::Relaxed);
+            ACCENT_DIM_RGB.store(pack_rgb(dim_rgb), Ordering::Relaxed);
+            setup_style(ctx);
+        }
+        if (ctx.zoom_factor() - self.config.ui_scale).abs() > 0.001 {
+            ctx.set_zoom_factor(self.config.ui_scale);
+        }
+        self.art.enabled = self.config.show_cover_art;
+    }
+
+    /// Loads the signed-in account's head in the background.
+    fn update_head(&mut self, ctx: &egui::Context) {
+        let uuid = self.session.as_ref().map(|s| s.uuid.clone()).unwrap_or_default();
+        if uuid != self.head_uuid {
+            self.head_uuid = uuid.clone();
+            self.head = None;
+            self.head_rx = None;
+            if !uuid.is_empty() {
+                let (tx, rx) = mpsc::channel();
+                self.head_rx = Some(rx);
+                let ctx = ctx.clone();
+                thread::spawn(move || {
+                    let img = avatar::fetch_head(&uuid);
+                    let _ = tx.send((uuid, img));
+                    ctx.request_repaint();
+                });
+            }
+        }
+        let got = self.head_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some((uuid, img)) = got {
+            self.head_rx = None;
+            if uuid == self.head_uuid {
+                self.head = img.map(|i| {
+                    ctx.load_texture("player-head", i, egui::TextureOptions::NEAREST)
+                });
+            }
+        }
     }
 
     fn start_refresh(&mut self, ctx: egui::Context) {
@@ -1283,7 +1362,7 @@ impl NebulaApp {
                                         rect.bottom(),
                                     ),
                                 );
-                                ui.painter().rect_filled(fill, Rounding::ZERO, ACCENT_DIM);
+                                ui.painter().rect_filled(fill, Rounding::ZERO, accent_dim());
                             }
                         });
                     ui.add_space(8.0);
@@ -1332,7 +1411,7 @@ impl NebulaApp {
                         .add_enabled(
                             !self.is_any_launch_active() && !self.import_path.trim().is_empty(),
                             egui::Button::new(RichText::new("Import").color(Color32::WHITE))
-                                .fill(ACCENT),
+                                .fill(accent()),
                         )
                         .clicked()
                     {
@@ -1366,6 +1445,7 @@ impl NebulaApp {
 
 impl eframe::App for NebulaApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.apply_appearance(ctx);
         self.paint_ambient(ctx);
         if !self.initial_fetch_started && self.versions.is_empty() && !self.loading_versions {
             self.initial_fetch_started = true;

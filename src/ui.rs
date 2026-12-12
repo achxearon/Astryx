@@ -1,4 +1,4 @@
-//! Nebula UI: sidebar, Home, Library, Browse mods, New instance, Instance
+//! Nebula UI: sidebar, Home, Browse mods, New instance, Instance
 //! detail, Settings and the launch screen.
 
 use super::*;
@@ -487,13 +487,12 @@ impl NebulaApp {
 
                 let items = [
                     (Page::Home, "Home"),
-                    (Page::Library, "Library"),
                     (Page::Mods, "Browse mods"),
                     (Page::Settings, "Settings"),
                 ];
                 for (target, text) in items {
                     let selected = self.page == target
-                        || (target == Page::Library && self.page == Page::Instance);
+                        || (target == Page::Home && self.page == Page::Instance);
                     if nav_item(ui, text, selected) {
                         self.page = target;
                     }
@@ -605,6 +604,12 @@ impl NebulaApp {
                 {
                     go_new = true;
                 }
+                if ui
+                    .add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 40.0)))
+                    .clicked()
+                {
+                    go_import = true;
+                }
             });
         });
         ui.add_space(14.0);
@@ -698,65 +703,11 @@ impl NebulaApp {
             });
         });
 
-        ui.add_space(24.0);
-        ui.label(RichText::new("Recent").size(18.0).strong());
-        ui.add_space(8.0);
-
-        let recent: Vec<instance::InstanceSummary> = self
-            .instances
-            .iter()
-            .filter(|inst| last.as_ref().map(|l| l.dir != inst.dir).unwrap_or(true))
-            .take(3)
-            .cloned()
-            .collect();
-        let mut open: Option<String> = None;
-        if recent.is_empty() {
-            ui.label(
-                RichText::new("Other instances you create will show up here.")
-                    .color(MUTED)
-                    .size(13.0),
-            );
-        } else {
-            let gap = 16.0;
-            let card_w = (ui.available_width() - gap * 2.0) / 3.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for inst in &recent {
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(card_w, 74.0), Sense::click());
-                    let fill = if response.hovered() { CARD_HI } else { CARD };
-                    ui.painter().rect_filled(rect, Rounding::ZERO, fill);
-                    self.art.request(&inst.mc_version, ctx);
-                    if let Some(tex) = self.art.get(&inst.mc_version) {
-                        crate::art::paint_cover(ui, tex, rect);
-                        scrim(ui, rect, if response.hovered() { 5 } else { 30 });
-                    }
-                    ui.painter().rect_stroke(
-                        rect,
-                        Rounding::ZERO,
-                        Stroke::new(1.0_f32, BORDER),
-                    );
-                    ui.painter().text(
-                        egui::pos2(rect.left() + 20.0, rect.top() + 28.0),
-                        Align2::LEFT_CENTER,
-                        &inst.name,
-                        FontId::proportional(15.0),
-                        TEXT,
-                    );
-                    let loader = if inst.loader.is_empty() { "Vanilla" } else { &inst.loader };
-                    ui.painter().text(
-                        egui::pos2(rect.left() + 20.0, rect.top() + 50.0),
-                        Align2::LEFT_CENTER,
-                        format!("{} · {}", loader, inst.mc_version),
-                        FontId::proportional(13.0),
-                        MUTED,
-                    );
-                    if response.clicked() {
-                        open = Some(inst.dir.clone());
-                    }
-                    response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                }
-            });
+        if !self.instances.is_empty() {
+            ui.add_space(24.0);
+            ui.label(RichText::new("Library").size(18.0).strong());
+            ui.add_space(8.0);
+            self.library_grid(ui, ctx);
         }
 
         if let Some(dir) = play {
@@ -766,9 +717,6 @@ impl NebulaApp {
             if let Ok(path) = launch::instance_dir(&dir) {
                 open_path(&path);
             }
-        }
-        if let Some(dir) = open {
-            self.open_detail(dir);
         }
         if go_new {
             self.page = Page::New;
@@ -780,42 +728,7 @@ impl NebulaApp {
 
     // ----- Library -----------------------------------------------------
 
-    pub(super) fn library_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let mut go_new = false;
-        let mut go_import = false;
-        ui.horizontal(|ui| {
-            page_title(ui, "Library");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(primary_button("New instance").min_size(Vec2::new(0.0, 40.0)))
-                    .clicked()
-                {
-                    go_new = true;
-                }
-                if ui
-                    .add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 40.0)))
-                    .clicked()
-                {
-                    go_import = true;
-                }
-            });
-        });
-        ui.add_space(14.0);
-
-        if self.instances.is_empty() {
-            card_frame()
-                .inner_margin(egui::Margin::same(20.0))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new("No instances yet").size(15.0).strong());
-                    ui.label(
-                        RichText::new("Create one, or import a Modrinth modpack.")
-                            .color(MUTED)
-                            .size(13.0),
-                    );
-                });
-        }
-
+    fn library_grid(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let gap = 16.0;
         let avail = ui.available_width();
         let cols = if avail >= 760.0 { 3 } else { 2 };
@@ -931,12 +844,6 @@ impl NebulaApp {
         }
         if let Some(dir) = open {
             self.open_detail(dir);
-        }
-        if go_new {
-            self.page = Page::New;
-        }
-        if go_import {
-            self.import_open = true;
         }
     }
 
@@ -1099,7 +1006,7 @@ impl NebulaApp {
         const GAP: f32 = 12.0;
         const PAD: f32 = 12.0;
         let min_w = self.config.mod_card_min_width();
-        const BTN: f32 = 30.0;
+        const BTN: f32 = 22.0;
         // As many square cards per row as fit; they stretch to fill the width.
         let avail = ui.available_width() - 12.0;
         let cols = (((avail + GAP) / (min_w + GAP)).floor() as usize).clamp(1, 8);
@@ -1190,15 +1097,15 @@ impl NebulaApp {
                     };
                     painter.rect_filled(btn_rect, Rounding::ZERO, fill);
                     let c = btn_rect.center();
-                    let stroke = Stroke::new(2.0_f32, ink);
+                    let stroke = Stroke::new(1.5_f32, ink);
                     if installed {
-                        painter.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(-2.0, 5.0)], stroke);
-                        painter.line_segment([c + Vec2::new(-2.0, 5.0), c + Vec2::new(7.0, -5.0)], stroke);
+                        painter.line_segment([c + Vec2::new(-4.2, 0.0), c + Vec2::new(-1.4, 3.5)], stroke);
+                        painter.line_segment([c + Vec2::new(-1.4, 3.5), c + Vec2::new(4.9, -3.5)], stroke);
                     } else {
-                        painter.line_segment([c + Vec2::new(0.0, -8.0), c + Vec2::new(0.0, 3.0)], stroke);
-                        painter.line_segment([c + Vec2::new(0.0, 4.0), c + Vec2::new(-5.0, -1.0)], stroke);
-                        painter.line_segment([c + Vec2::new(0.0, 4.0), c + Vec2::new(5.0, -1.0)], stroke);
-                        painter.line_segment([c + Vec2::new(-7.0, 8.0), c + Vec2::new(7.0, 8.0)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, -5.6), c + Vec2::new(0.0, 2.1)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 2.8), c + Vec2::new(-3.5, -0.7)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 2.8), c + Vec2::new(3.5, -0.7)], stroke);
+                        painter.line_segment([c + Vec2::new(-4.9, 5.6), c + Vec2::new(4.9, 5.6)], stroke);
                     }
                     let tip = if installed {
                         "Installed"
@@ -1411,11 +1318,11 @@ impl NebulaApp {
 
     pub(super) fn instance_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(dir) = self.detail_dir.clone() else {
-            self.page = Page::Library;
+            self.page = Page::Home;
             return;
         };
         let Some(inst) = self.instances.iter().find(|i| i.dir == dir).cloned() else {
-            self.page = Page::Library;
+            self.page = Page::Home;
             return;
         };
         if self.mods_instance.as_deref() != Some(dir.as_str()) {
@@ -1435,13 +1342,13 @@ impl NebulaApp {
             painter.text(
                 egui::pos2(back_rect.left() + 22.0, back_rect.center().y),
                 Align2::LEFT_CENTER,
-                "Library",
+                "Home",
                 FontId::proportional(14.0),
                 back_color,
             );
         }
         if back.clicked() {
-            self.page = Page::Library;
+            self.page = Page::Home;
             return;
         }
         back.on_hover_cursor(egui::CursorIcon::PointingHand);

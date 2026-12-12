@@ -62,7 +62,6 @@ const MUTED: Color32 = Color32::from_rgb(152, 152, 160);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
-    Library,
     Mods,
     New,
     Settings,
@@ -1223,7 +1222,7 @@ impl NebulaApp {
                                     }
                                     if msg == "Install complete." && self.page == Page::New {
                                         self.new_name.clear();
-                                        self.page = Page::Library;
+                                        self.page = Page::Home;
                                     }
                                     if msg == "Launched." && self.config.close_after_launch {
                                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1529,7 +1528,6 @@ impl eframe::App for NebulaApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
                         Page::Home => self.home_ui(ui, ctx),
-                        Page::Library => self.library_ui(ui, ctx),
                         Page::Mods => self.mods_ui(ui, ctx),
                         Page::New => self.new_ui(ui, ctx),
                         Page::Settings => self.settings_ui(ui),
@@ -1545,7 +1543,7 @@ impl eframe::App for NebulaApp {
                     }
                     self.refresh_mods();
                 }
-                Page::Home | Page::Library => self.instances = scan_instances(),
+                Page::Home => self.instances = scan_instances(),
                 _ => {}
             }
         }
@@ -1595,7 +1593,7 @@ impl eframe::App for NebulaApp {
                             self.delete_dir = None;
                             if self.detail_dir.as_deref() == Some(&dir) {
                                 self.detail_dir = None;
-                                self.page = Page::Library;
+                                self.page = Page::Home;
                             }
                             if self.config.last_played == dir {
                                 self.config.last_played = String::new();

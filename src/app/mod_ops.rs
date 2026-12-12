@@ -56,6 +56,7 @@ impl NebulaApp {
         let id = self.next_launch_id;
         self.next_launch_id += 1;
         let progress = Arc::new(Mutex::new(String::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
         self.active_launches.push(ActiveLaunch {
             id,
             name,
@@ -66,7 +67,7 @@ impl NebulaApp {
             failed: None,
             cancelled: false,
             done: false,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: cancel.clone(),
             child: Arc::new(Mutex::new(None)),
             live: progress.clone(),
         });
@@ -76,6 +77,7 @@ impl NebulaApp {
         let launch_id = id;
         let cf_key = self.config.cf_key();
         thread::spawn(move || {
+            modrinth::watch_cancel(cancel);
             let res = (|| -> Result<String> {
                 let installed = if let Some(kind) = packs {
                     vec![if project_id.starts_with(curseforge::ID_PREFIX) {
@@ -113,6 +115,11 @@ impl NebulaApp {
                     packs.map_or("Mods installed".to_string(), |k| format!("{} installed", k.singular()))
                 ))
             })();
+            let res = if modrinth::cancel_requested() {
+                Ok("Cancelled.".to_string())
+            } else {
+                res
+            };
             let _ = tx.send((launch_id, LaunchEvent::Done(res)));
             ctx.request_repaint();
         });

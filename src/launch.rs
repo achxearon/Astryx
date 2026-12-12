@@ -325,8 +325,14 @@ pub(crate) fn download_verified(
         .unwrap_or_default();
     let mut last_err = None;
     for attempt in 1..=3u64 {
+        if crate::modrinth::cancel_requested() {
+            bail!("install cancelled");
+        }
         match fetch_checked(url, sha1, size) {
             Ok(bytes) => {
+                if crate::modrinth::cancel_requested() {
+                    bail!("install cancelled");
+                }
                 let mut tmp_name = dest.as_os_str().to_owned();
                 tmp_name.push(".part");
                 let tmp = PathBuf::from(tmp_name);

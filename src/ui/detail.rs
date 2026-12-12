@@ -99,12 +99,16 @@ impl NebulaApp {
         ui.horizontal(|ui| {
             for (tab, label) in [
                 (DetailTab::Mods, "Mods"),
+                (DetailTab::Packs, "Packs"),
                 (DetailTab::Worlds, "Worlds"),
                 (DetailTab::Logs, "Logs"),
                 (DetailTab::Settings, "Settings"),
             ] {
                 if pill(ui, label, self.detail_tab == tab).clicked() {
                     self.detail_tab = tab;
+                    if tab == DetailTab::Packs {
+                        self.refresh_packs();
+                    }
                 }
             }
         });
@@ -113,6 +117,7 @@ impl NebulaApp {
         let instance_path = launch::instance_dir(&dir).ok();
         match self.detail_tab {
             DetailTab::Mods => self.detail_mods(ui, ctx, instance_path.as_deref()),
+            DetailTab::Packs => self.detail_packs(ui, instance_path.as_deref()),
             DetailTab::Worlds => {
                 let worlds: Vec<String> = instance_path
                     .as_ref()

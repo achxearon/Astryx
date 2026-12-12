@@ -374,6 +374,18 @@ pub fn install_pack(
     Ok(entry)
 }
 
+/// Drops a deleted pack file from the manifest.
+pub fn forget_pack(kind: PackKind, instance: &Path, file: &str) -> Result<()> {
+    let _guard = manifest_guard();
+    let mut manifest = load_pack_manifest(kind, instance);
+    let before = manifest.mods.len();
+    manifest.mods.retain(|m| m.file != file);
+    if manifest.mods.len() != before {
+        save_pack_manifest(kind, instance, &manifest)?;
+    }
+    Ok(())
+}
+
 /// Serialises manifest read-modify-write cycles so installs running in
 /// parallel do not overwrite each other's entries.
 static MANIFEST_LOCK: Mutex<()> = Mutex::new(());

@@ -6,6 +6,7 @@ mod auth;
 mod avatar;
 mod config;
 mod curseforge;
+mod fsutil;
 mod instance;
 mod java;
 mod launch;
@@ -14,6 +15,7 @@ mod modicons;
 mod modpack;
 mod modrinth;
 mod mojang;
+mod packs;
 mod playtime;
 mod presence;
 mod selfupdate;
@@ -77,6 +79,7 @@ enum Page {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DetailTab {
     Mods,
+    Packs,
     Worlds,
     Logs,
     Settings,
@@ -293,6 +296,9 @@ struct NebulaApp {
     new_name: String,
     detail_dir: Option<String>,
     detail_tab: DetailTab,
+    /// Packs tab: which kind is listed, and its files.
+    packs_view: modrinth::PackKind,
+    pack_files: Vec<packs::PackFile>,
     topo: Option<egui::TextureHandle>,
     topo_bg: Option<egui::TextureHandle>,
     art: art::Art,
@@ -398,7 +404,11 @@ fn resolve_mods_target(
 }
 
 fn open_path(path: &std::path::Path) {
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(not(windows))]
+    let opener = "xdg-open";
+    let _ = std::process::Command::new(opener).arg(path).spawn();
 }
 
 fn is_modpack_file(path: &std::path::Path) -> bool {
@@ -505,6 +515,8 @@ impl NebulaApp {
             new_name: String::new(),
             detail_dir: None,
             detail_tab: DetailTab::Mods,
+            packs_view: modrinth::PackKind::Resource,
+            pack_files: Vec::new(),
             topo: None,
             topo_bg: None,
             art: art::Art::new(),
@@ -575,6 +587,15 @@ impl NebulaApp {
         )
     }
 
+    /// Lists the files of the pack kind shown on the Packs tab.
+    pub(crate) fn refresh_packs(&mut self) {
+        self.pack_files = self
+            .mods_target()
+            .and_then(|(dir, _, _)| launch::instance_dir(&dir).ok())
+            .map(|path| packs::list(self.packs_view, &path))
+            .unwrap_or_default();
+    }
+
     fn refresh_mods(&mut self) {
         self.installed_mods = match self.mods_target() {
             Some((dir, _, _)) => launch::instance_dir(&dir)
@@ -591,6 +612,7 @@ impl NebulaApp {
         };
         self.installed_packs = packs(modrinth::PackKind::Resource);
         self.installed_shaders = packs(modrinth::PackKind::Shader);
+        self.refresh_packs();
         self.updates.clear();
         self.mod_icons.clear();
     }

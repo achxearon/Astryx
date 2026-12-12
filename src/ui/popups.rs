@@ -159,6 +159,7 @@ impl NebulaApp {
         let Some(info) = &self.auth_pending else {
             return;
         };
+        let mut cancel = false;
         egui::Window::new("Sign in to Microsoft")
             .collapsible(false)
             .resizable(false)
@@ -174,7 +175,16 @@ impl NebulaApp {
                 ui.label(RichText::new(&info.user_code).monospace().size(26.0).strong());
                 ui.add_space(6.0);
                 ui.label(RichText::new(&info.message).color(MUTED).size(12.0));
+                ui.add_space(10.0);
+                if ui.add(ghost_button("Cancel").min_size(Vec2::new(0.0, 36.0))).clicked() {
+                    cancel = true;
+                }
             });
+        if cancel {
+            self.auth_pending = None;
+            self.auth_rx = None;
+            self.status = "Sign-in cancelled.".to_string();
+        }
     }
 
     // ----- Launch screen ----------------------------------------------

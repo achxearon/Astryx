@@ -254,7 +254,9 @@ struct NebulaApp {
     mod_searching: bool,
     installed_mods: Vec<modrinth::ModEntry>,
     installed_packs: Vec<modrinth::ModEntry>,
-    browse_packs: bool,
+    installed_shaders: Vec<modrinth::ModEntry>,
+    /// Which pack type the browse page lists; `None` lists mods.
+    browse_packs: Option<modrinth::PackKind>,
     updates: Vec<(String, modrinth::UpdateInfo)>,
     checking_updates: bool,
 
@@ -461,7 +463,8 @@ impl NebulaApp {
             mod_searching: false,
             installed_mods: Vec::new(),
             installed_packs: Vec::new(),
-            browse_packs: false,
+            installed_shaders: Vec::new(),
+            browse_packs: None,
             updates: Vec::new(),
             checking_updates: false,
             loaders: vec![
@@ -578,12 +581,15 @@ impl NebulaApp {
                 .unwrap_or_default(),
             None => Vec::new(),
         };
-        self.installed_packs = match self.mods_target() {
-            Some((dir, _, _)) => launch::instance_dir(&dir)
-                .map(|path| modrinth::load_pack_manifest(&path).mods)
+        let target = self.mods_target();
+        let packs = |kind| match &target {
+            Some((dir, _, _)) => launch::instance_dir(dir)
+                .map(|path| modrinth::load_pack_manifest(kind, &path).mods)
                 .unwrap_or_default(),
             None => Vec::new(),
         };
+        self.installed_packs = packs(modrinth::PackKind::Resource);
+        self.installed_shaders = packs(modrinth::PackKind::Shader);
         self.updates.clear();
         self.mod_icons.clear();
     }

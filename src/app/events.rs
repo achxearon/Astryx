@@ -50,7 +50,7 @@ impl NebulaApp {
                 match res {
                     Ok(hits) => {
                         if self.page == Page::Mods {
-                            let noun = if self.browse_packs { "resource packs" } else { "mods" };
+                            let noun = self.browse_packs.map_or("mods", |k| k.plural());
                             self.status = format!("Found {} {noun}.", hits.len());
                         } else {
                             self.status.clear();
@@ -102,7 +102,7 @@ impl NebulaApp {
                         let is_pack = res
                             .as_ref()
                             .ok()
-                            .map(|m| m.starts_with("Resource pack installed"))
+                            .map(|m| m.starts_with("Resource pack installed") || m.starts_with("Shader pack installed"))
                             .unwrap_or(false);
                         let is_launched = res
                             .as_ref()

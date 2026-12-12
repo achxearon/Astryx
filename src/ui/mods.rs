@@ -4,8 +4,19 @@ impl NebulaApp {
     // ----- Browse mods -------------------------------------------------
 
     pub(crate) fn mods_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        page_title(ui, "Browse mods");
-        ui.add_space(12.0);
+        page_title(ui, if self.browse_packs { "Browse resource packs" } else { "Browse mods" });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (label, packs) in [("Mods", false), ("Resource packs", true)] {
+                if pill(ui, label, self.browse_packs == packs).clicked() && self.browse_packs != packs {
+                    self.browse_packs = packs;
+                    self.mod_results.clear();
+                    self.mod_query.clear();
+                    self.mod_rec_key.clear();
+                }
+            }
+        });
+        ui.add_space(8.0);
 
         let target = self.mods_target();
         let mut search = false;
@@ -13,7 +24,7 @@ impl NebulaApp {
             let right = 250.0;
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.mod_query)
-                    .hint_text("Search mods")
+                    .hint_text(if self.browse_packs { "Search resource packs" } else { "Search mods" })
                     .margin(Vec2::new(14.0, 12.0))
                     .desired_width((ui.available_width() - right).max(160.0)),
             );
@@ -86,10 +97,12 @@ impl NebulaApp {
         }
         ui.add_space(12.0);
 
-        let is_vanilla = target
-            .as_ref()
-            .map(|(_, _, loader)| loader == "Vanilla")
-            .unwrap_or(false);
+        // Resource packs work on any instance; only mods need a loader.
+        let is_vanilla = !self.browse_packs
+            && target
+                .as_ref()
+                .map(|(_, _, loader)| loader == "Vanilla")
+                .unwrap_or(false);
         if is_vanilla {
             egui::Frame::none()
                 .fill(CARD)
@@ -112,8 +125,13 @@ impl NebulaApp {
         // Nothing searched yet: load the most popular mods for this instance.
         if self.mod_query.trim().is_empty() && !self.mod_searching {
             if let Some((dir, _, loader)) = &target {
-                let key = format!("{dir}|{}|{}", self.mod_curseforge, self.config.cf_key().is_empty());
-                if self.mod_rec_key != key && loader != "Vanilla" {
+                let key = format!(
+                    "{dir}|{}|{}|{}",
+                    self.mod_curseforge,
+                    self.config.cf_key().is_empty(),
+                    self.browse_packs
+                );
+                if self.mod_rec_key != key && (self.browse_packs || loader != "Vanilla") {
                     self.mod_rec_key = key;
                     if !(self.mod_curseforge && self.config.cf_key().is_empty()) {
                         self.start_mod_search(ctx.clone());
@@ -127,6 +145,8 @@ impl NebulaApp {
                     "Loading mods..."
                 } else if self.mod_curseforge && self.config.cf_key().is_empty() {
                     "Add your CurseForge API key in Settings to browse CurseForge."
+                } else if self.browse_packs {
+                    "No resource packs found."
                 } else {
                     "No mods found."
                 })
@@ -170,8 +190,8 @@ impl NebulaApp {
         for (row_i, row) in results.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
                 for hit in row {
-                    let installed = self
-                        .installed_mods
+                    let known = if self.browse_packs { &self.installed_packs } else { &self.installed_mods };
+                    let installed = known
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
                     let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());

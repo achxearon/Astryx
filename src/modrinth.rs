@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const MANIFEST_FILE: &str = "nebula-mods.json";
+const PACKS_MANIFEST_FILE: &str = "nebula-resourcepacks.json";
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct SearchResponse {
@@ -140,11 +141,26 @@ pub fn search(
     loader: &str,
     limit: u32,
 ) -> Result<Vec<ProjectHit>> {
+    search_type("mod", query, game_version, loader_facet(loader), limit)
+}
+
+/// Resource packs are not tied to a loader, so Vanilla instances can use them too.
+pub fn search_packs(query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
+    search_type("resourcepack", query, game_version, None, limit)
+}
+
+fn search_type(
+    project_type: &str,
+    query: &str,
+    game_version: &str,
+    loader_facet: Option<Value>,
+    limit: u32,
+) -> Result<Vec<ProjectHit>> {
     let mut facets = vec![
         json!([format!("versions:{game_version}")]),
-        json!(["project_type:mod"]),
+        json!([format!("project_type:{project_type}")]),
     ];
-    if let Some(facet) = loader_facet(loader) {
+    if let Some(facet) = loader_facet {
         facets.push(facet);
     }
     let facets = Value::Array(facets).to_string();
@@ -156,7 +172,7 @@ pub fn search(
             ("query", query),
             ("facets", facets.as_str()),
             ("limit", limit.as_str()),
-            // With no search text, list the most downloaded mods.
+            // With no search text, list the most downloaded projects.
             ("index", if query.is_empty() { "downloads" } else { "relevance" }),
         ])
         .send()
@@ -230,7 +246,7 @@ fn primary_file(version: &Version) -> Result<&VersionFile> {
 }
 
 fn download(client: &reqwest::blocking::Client, file: &VersionFile, mods_dir: &Path) -> Result<()> {
-    fs::create_dir_all(mods_dir).context("failed to create mods dir")?;
+    fs::create_dir_all(mods_dir).context("failed to create the install folder")?;
     let dest = mods_dir.join(&file.filename);
     let bytes = client
         .get(&file.url)
@@ -247,11 +263,70 @@ fn manifest_path(instance: &Path) -> std::path::PathBuf {
     instance.join(MANIFEST_FILE)
 }
 
-pub fn load_manifest(instance: &Path) -> ModManifest {
-    fs::read_to_string(manifest_path(instance))
+fn read_manifest(path: std::path::PathBuf) -> ModManifest {
+    fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+pub fn load_manifest(instance: &Path) -> ModManifest {
+    read_manifest(manifest_path(instance))
+}
+
+/// Resource packs installed through Nebula (kept apart from the mod manifest).
+pub fn load_pack_manifest(instance: &Path) -> ModManifest {
+    read_manifest(instance.join(PACKS_MANIFEST_FILE))
+}
+
+pub fn save_pack_manifest(instance: &Path, manifest: &ModManifest) -> Result<()> {
+    let text = serde_json::to_string_pretty(manifest).context("failed to encode pack manifest")?;
+    fs::write(instance.join(PACKS_MANIFEST_FILE), text).context("failed to write pack manifest")
+}
+
+/// Records a pack in the manifest, replacing an older install of the same project.
+/// Returns the file name of the replaced pack when it differs from the new one.
+pub fn record_pack(instance: &Path, entry: ModEntry) -> Result<Option<String>> {
+    let mut manifest = load_pack_manifest(instance);
+    let mut stale = None;
+    if let Some(pos) = manifest.mods.iter().position(|m| m.project_id == entry.project_id) {
+        let old = manifest.mods.remove(pos);
+        if old.file != entry.file {
+            stale = Some(old.file);
+        }
+    }
+    manifest.mods.push(entry);
+    manifest.mods.sort_by_key(|a| a.name.to_lowercase());
+    save_pack_manifest(instance, &manifest)?;
+    Ok(stale)
+}
+
+/// Installs the newest compatible version of a resource pack into `resourcepacks/`.
+pub fn install_pack(
+    project_id: &str,
+    title: &str,
+    game_version: &str,
+    instance: &Path,
+    progress: &Mutex<String>,
+) -> Result<ModEntry> {
+    let client = client()?;
+    let version = latest_compatible(project_id, game_version, "Vanilla")?;
+    let file = primary_file(&version)?.clone();
+    set_progress(progress, format!("Installing {title}..."));
+    let dir = instance.join("resourcepacks");
+    download(&client, &file, &dir)?;
+    let entry = ModEntry {
+        project_id: project_id.to_string(),
+        version_id: version.id.clone(),
+        version_number: version.version_number.clone(),
+        file: file.filename.clone(),
+        name: title.to_string(),
+        explicit: true,
+    };
+    if let Some(old) = record_pack(instance, entry.clone())? {
+        let _ = fs::remove_file(dir.join(old));
+    }
+    Ok(entry)
 }
 
 pub fn save_manifest_pub(instance: &Path, manifest: &ModManifest) -> Result<()> {
@@ -529,6 +604,29 @@ mod tests {
         assert!(queue.iter().any(|(p, v, _, explicit)| p.as_deref() == Some("dep-a") && v.as_deref() == Some("pinned") && !explicit));
         assert!(queue.iter().any(|(p, v, _, _)| p.is_none() && v.as_deref() == Some("orphan")));
         assert!(!queue.iter().any(|(p, _, _, _)| p.as_deref() == Some("dep-b")));
+    }
+
+    #[test]
+    fn pack_manifest_replaces_older_file_of_same_project() {
+        let dir = std::env::temp_dir().join(format!("nebula-pack-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        let entry = |file: &str| ModEntry {
+            project_id: "abc".into(),
+            file: file.into(),
+            name: "Pack".into(),
+            explicit: true,
+            ..Default::default()
+        };
+        assert_eq!(record_pack(&dir, entry("pack-1.zip")).expect("first"), None);
+        assert_eq!(record_pack(&dir, entry("pack-1.zip")).expect("same"), None);
+        let stale = record_pack(&dir, entry("pack-2.zip")).expect("second");
+        assert_eq!(stale.as_deref(), Some("pack-1.zip"));
+        let manifest = load_pack_manifest(&dir);
+        assert_eq!(manifest.mods.len(), 1);
+        assert_eq!(manifest.mods[0].file, "pack-2.zip");
+        assert!(load_manifest(&dir).mods.is_empty(), "mod manifest must stay separate");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

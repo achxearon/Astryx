@@ -44,10 +44,14 @@ Nebula checks for new releases when it starts. When one is available, an **Updat
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.
 - **Java:** picks the Java version each Minecraft version needs. If none is installed, Nebula downloads a Temurin JRE for you.
 - **Mods:** a grid of mod cards with icons, names and versions read from each jar. Enable, disable, remove and check for updates.
-- **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically. Several installs can run at the same time.
+- **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically. Several installs can run at the same time, and each can be cancelled.
 - **Resource packs:** browse and install resource packs from Modrinth and CurseForge into any instance, including Vanilla.
+- **Shader packs:** browse and install shader packs from Modrinth and CurseForge into an instance's `shaderpacks` folder.
+- **Packs tab:** enable, disable, reorder and remove resource packs, and list or remove shader packs, from the instance view.
+- **Worlds tab:** see each world's size and when it was last played, back it up to a zip, restore a backup or delete the world.
+- **Playtime:** tracked per instance and shown on Home, library cards and the instance page.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
-- **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. Can be turned off in Settings.
+- **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. It can stay active after the launcher closes. Both options are in Settings.
 - **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
 - **Reliable downloads:** SHA-1 and size checks, retries, and clear error messages.
 - **Version art:** each Minecraft version gets its own cover art on the Home screen and instance page.

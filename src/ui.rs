@@ -63,6 +63,24 @@ fn fit_text(ui: &egui::Ui, text: &str, size: f32, color: Color32, width: f32) ->
     ui.fonts(|f| f.layout_job(job))
 }
 
+fn wrapped_galley(
+    ui: &egui::Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+    max_rows: usize,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(
+        text.to_owned(),
+        FontId::proportional(size),
+        color,
+        width,
+    );
+    job.wrap.max_rows = max_rows;
+    ui.fonts(|f| f.layout_job(job))
+}
+
 fn page_title(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(30.0).strong());
 }
@@ -987,102 +1005,124 @@ impl NebulaApp {
         let mut install: Option<(String, String)> = None;
         let results = self.mod_results.clone();
 
-        const COLS: usize = 3;
-        const GAP: f32 = 14.0;
-        const MARGIN: f32 = 14.0;
-        const CARD_H: f32 = 164.0;
-        const BTN_H: f32 = 34.0;
-        let col_w = ((ui.available_width() - 12.0 - GAP * (COLS as f32 - 1.0)) / COLS as f32).floor();
-        let inner_w = col_w - MARGIN * 2.0 - 2.0;
-        let top_h = CARD_H - MARGIN * 2.0 - 2.0 - BTN_H - 8.0;
+        const GAP: f32 = 12.0;
+        const PAD: f32 = 12.0;
+        const MIN_W: f32 = 170.0;
+        const BTN: f32 = 30.0;
+        // As many square cards per row as fit; they stretch to fill the width.
+        let avail = ui.available_width() - 12.0;
+        let cols = (((avail + GAP) / (MIN_W + GAP)).floor() as usize).clamp(1, 8);
+        let side = ((avail - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
         ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
 
-        for row in results.chunks(COLS) {
-            ui.horizontal_top(|ui| {
+        for (row_i, row) in results.chunks(cols).enumerate() {
+            ui.horizontal(|ui| {
                 for hit in row {
                     let installed = self
                         .installed_mods
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
-                    egui::Frame::none()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .inner_margin(egui::Margin::same(MARGIN))
-                        .show(ui, |ui| {
-                          // Frame inherits the row's horizontal layout; force a column.
-                          ui.vertical(|ui| {
-                            ui.set_width(inner_w);
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(inner_w, top_h),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
-                                    ui.set_width(inner_w);
-                                    ui.set_height(top_h);
-                                    ui.horizontal(|ui| {
-                                        let (icon_rect, _) =
-                                            ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                                        let icon_tex = hit
-                                            .icon_url
-                                            .as_deref()
-                                            .and_then(|u| self.mod_icons.get_url(u, ctx));
-                                        match icon_tex {
-                                            Some(t) => egui::Image::new(egui::load::SizedTexture::new(
-                                                t.id(),
-                                                t.size_vec2(),
-                                            ))
-                                            .rounding(Rounding::ZERO)
-                                            .paint_at(ui, icon_rect),
-                                            None => {
-                                                ui.painter().rect_filled(
-                                                    icon_rect,
-                                                    Rounding::ZERO,
-                                                    Color32::from_rgb(34, 30, 52),
-                                                );
-                                                ui.painter().text(
-                                                    icon_rect.center(),
-                                                    Align2::CENTER_CENTER,
-                                                    hit.title
-                                                        .chars()
-                                                        .next()
-                                                        .map(|c| c.to_uppercase().to_string())
-                                                        .unwrap_or_default(),
-                                                    FontId::proportional(18.0),
-                                                    ACCENT,
-                                                );
-                                            }
-                                        }
-                                        ui.add(
-                                            egui::Label::new(RichText::new(&hit.title).size(15.0))
-                                                .truncate(),
-                                        );
-                                    });
-                                    ui.add_space(4.0);
-                                    let mut description = hit.description.clone();
-                                    if description.chars().count() > 60 {
-                                        description =
-                                            description.chars().take(60).collect::<String>() + "…";
-                                    }
-                                    ui.label(RichText::new(description).color(MUTED).size(12.5));
-                                },
+                    let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                    if !ui.is_rect_visible(rect) {
+                        continue;
+                    }
+                    let active = can_install && !installed;
+                    let btn_rect = Rect::from_min_size(
+                        egui::pos2(rect.right() - PAD - BTN, rect.top() + PAD),
+                        Vec2::splat(BTN),
+                    );
+                    let btn = ui.interact(
+                        btn_rect,
+                        ui.id().with(("mod-dl", row_i, &hit.project_id)),
+                        if active { Sense::click() } else { Sense::hover() },
+                    );
+
+                    let painter = ui.painter();
+                    painter.rect_filled(
+                        rect,
+                        Rounding::ZERO,
+                        if card.hovered() { CARD_HI } else { CARD },
+                    );
+                    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+
+                    // Icon (or letter placeholder)
+                    let icon_rect = Rect::from_min_size(rect.min + Vec2::splat(PAD), Vec2::splat(40.0));
+                    let icon_tex = hit
+                        .icon_url
+                        .as_deref()
+                        .and_then(|u| self.mod_icons.get_url(u, ctx));
+                    match icon_tex {
+                        Some(t) => egui::Image::new(egui::load::SizedTexture::new(
+                            t.id(),
+                            t.size_vec2(),
+                        ))
+                        .rounding(Rounding::ZERO)
+                        .paint_at(ui, icon_rect),
+                        None => {
+                            painter.rect_filled(icon_rect, Rounding::ZERO, Color32::from_rgb(34, 30, 52));
+                            painter.text(
+                                icon_rect.center(),
+                                Align2::CENTER_CENTER,
+                                hit.title
+                                    .chars()
+                                    .next()
+                                    .map(|c| c.to_uppercase().to_string())
+                                    .unwrap_or_default(),
+                                FontId::proportional(18.0),
+                                ACCENT,
                             );
-                            ui.add_space(8.0);
-                            if installed {
-                                ui.add_enabled(
-                                    false,
-                                    ghost_button("Installed").min_size(Vec2::new(inner_w, BTN_H)),
-                                );
-                            } else if ui
-                                .add_enabled(
-                                    can_install,
-                                    primary_button("Install").min_size(Vec2::new(inner_w, BTN_H)),
-                                )
-                                .on_disabled_hover_text(disabled_reason)
-                                .clicked()
-                            {
-                                install = Some((hit.project_id.clone(), hit.title.clone()));
-                            }
-                          });
-                        });
+                        }
+                    }
+
+                    // Title + description
+                    let text_w = side - PAD * 2.0;
+                    let title = wrapped_galley(ui, &hit.title, 14.5, TEXT, text_w, 2);
+                    let title_pos = egui::pos2(rect.left() + PAD, icon_rect.bottom() + 8.0);
+                    let title_h = title.size().y;
+                    painter.galley(title_pos, title, TEXT);
+                    let desc_y = title_pos.y + title_h + 4.0;
+                    let rows = ((rect.bottom() - PAD + 2.0 - desc_y) / 15.5).floor().max(0.0) as usize;
+                    if rows > 0 {
+                        let desc = wrapped_galley(ui, &hit.description, 12.0, MUTED, text_w, rows.min(5));
+                        painter.galley(egui::pos2(title_pos.x, desc_y), desc, MUTED);
+                    }
+
+                    // Small download button
+                    let (fill, ink) = if installed {
+                        (Color32::from_rgb(34, 30, 52), ACCENT)
+                    } else if !can_install {
+                        (Color32::from_rgb(34, 34, 40), Color32::from_rgb(92, 92, 100))
+                    } else if btn.hovered() {
+                        (Color32::from_rgb(139, 82, 245), Color32::WHITE)
+                    } else {
+                        (ACCENT_DIM, Color32::WHITE)
+                    };
+                    painter.rect_filled(btn_rect, Rounding::ZERO, fill);
+                    let c = btn_rect.center();
+                    let stroke = Stroke::new(2.0_f32, ink);
+                    if installed {
+                        painter.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(-2.0, 5.0)], stroke);
+                        painter.line_segment([c + Vec2::new(-2.0, 5.0), c + Vec2::new(7.0, -5.0)], stroke);
+                    } else {
+                        painter.line_segment([c + Vec2::new(0.0, -8.0), c + Vec2::new(0.0, 3.0)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 4.0), c + Vec2::new(-5.0, -1.0)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 4.0), c + Vec2::new(5.0, -1.0)], stroke);
+                        painter.line_segment([c + Vec2::new(-7.0, 8.0), c + Vec2::new(7.0, 8.0)], stroke);
+                    }
+                    let tip = if installed {
+                        "Installed"
+                    } else if !can_install {
+                        disabled_reason
+                    } else {
+                        "Install"
+                    };
+                    let btn = btn.on_hover_text(tip);
+                    if active {
+                        btn.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+                    }
+                    if active && btn.clicked() {
+                        install = Some((hit.project_id.clone(), hit.title.clone()));
+                    }
                 }
             });
         }

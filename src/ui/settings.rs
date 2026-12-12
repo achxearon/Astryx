@@ -135,6 +135,13 @@ impl NebulaApp {
             &mut self.config.close_after_launch,
         );
         setting_toggle(ui, "Discord Rich Presence", &mut self.config.discord_presence);
+        ui.add_enabled_ui(self.config.discord_presence, |ui| {
+            setting_toggle(
+                ui,
+                "Keep Discord activity after the launcher closes",
+                &mut self.config.keep_presence,
+            );
+        });
 
         if crate::config::BUNDLED_CF_KEY.is_none_or(str::is_empty) {
             // ----- Services -----------------------------------------------

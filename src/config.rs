@@ -97,6 +97,9 @@ pub struct Config {
     pub show_cover_art: bool,
     #[serde(default = "default_true")]
     pub discord_presence: bool,
+    /// Keep the Discord activity while a game runs after the launcher closes.
+    #[serde(default = "default_true")]
+    pub keep_presence: bool,
     /// Logo splash on startup.
     #[serde(default = "default_true")]
     pub show_intro: bool,
@@ -120,6 +123,7 @@ impl Default for Config {
             show_background: true,
             show_cover_art: true,
             discord_presence: true,
+            keep_presence: true,
             show_intro: true,
         }
     }

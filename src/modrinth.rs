@@ -4,7 +4,8 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const MANIFEST_FILE: &str = "nebula-mods.json";
@@ -288,6 +289,19 @@ fn primary_file(version: &Version) -> Result<&VersionFile> {
         .context("mod version has no downloadable files")
 }
 
+thread_local! {
+    static CANCEL: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes the downloads on this thread stop once `flag` is set.
+pub fn watch_cancel(flag: Arc<AtomicBool>) {
+    CANCEL.with(|c| *c.borrow_mut() = Some(flag));
+}
+
+pub fn cancel_requested() -> bool {
+    CANCEL.with(|c| c.borrow().as_ref().is_some_and(|f| f.load(Ordering::Relaxed)))
+}
+
 fn download(client: &reqwest::blocking::Client, file: &VersionFile, mods_dir: &Path) -> Result<()> {
     fs::create_dir_all(mods_dir).context("failed to create the install folder")?;
     let dest = mods_dir.join(&file.filename);
@@ -299,6 +313,9 @@ fn download(client: &reqwest::blocking::Client, file: &VersionFile, mods_dir: &P
         .context("mod download returned an error")?
         .bytes()
         .context("failed to read mod bytes")?;
+    if cancel_requested() {
+        bail!("install cancelled");
+    }
     fs::write(&dest, &bytes).context("failed to write mod file")
 }
 
@@ -509,6 +526,9 @@ pub fn install_with_dependencies(
         vec![(Some(project_id.to_string()), None, title.to_string(), true)];
 
     while let Some((queued_project, version_id, name, mut explicit)) = queue.pop() {
+        if cancel_requested() {
+            break;
+        }
         let version = match (&queued_project, &version_id) {
             (_, Some(vid)) => version_by_id(vid)?,
             (Some(pid), None) => latest_compatible(pid, game_version, loader)?,
@@ -543,7 +563,12 @@ pub fn install_with_dependencies(
 
         let file = primary_file(&version)?.clone();
         set_progress(progress, format!("Installing {display_name}..."));
-        download(&client, &file, &mods_dir)?;
+        if let Err(e) = download(&client, &file, &mods_dir) {
+            if cancel_requested() {
+                break;
+            }
+            return Err(e);
+        }
 
         if let Some(old) = manifest.mods.iter().position(|m| m.project_id == pid) {
             let old_entry = manifest.mods.remove(old);

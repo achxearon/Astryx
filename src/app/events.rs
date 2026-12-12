@@ -104,6 +104,7 @@ impl NebulaApp {
                             .ok()
                             .map(|m| m.starts_with("Resource pack installed") || m.starts_with("Shader pack installed"))
                             .unwrap_or(false);
+                        let is_cancelled = matches!(&res, Ok(m) if m == "Cancelled.");
                         let is_launched = res
                             .as_ref()
                             .ok()
@@ -150,7 +151,7 @@ impl NebulaApp {
                         } else {
                             self.instances = scan_instances();
                         }
-                        if (is_launched || is_pack) && matches!(self.page, Page::Mods | Page::Instance) {
+                        if (is_launched || is_pack || is_cancelled) && matches!(self.page, Page::Mods | Page::Instance) {
                             self.refresh_mods();
                         }
                     }

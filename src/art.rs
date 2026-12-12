@@ -109,7 +109,7 @@ impl Art {
 
 }
 
-pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect, radius: f32) {
+pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect) {
     let size = tex.size_vec2();
     let tex_aspect = size.x / size.y;
     let rect_aspect = rect.width() / rect.height().max(1.0);
@@ -122,6 +122,6 @@ pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect, radius:
     };
     egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
         .uv(uv)
-        .rounding(Rounding::same(radius))
+        .rounding(Rounding::ZERO)
         .paint_at(ui, rect);
 }

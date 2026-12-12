@@ -1,11 +1,11 @@
 //! Discord Rich Presence over Discord's local IPC socket (no extra crates).
 //! A background thread tracks running games, so it works while the UI is idle.
 //! When the launcher closes, a detached copy of this executable keeps the
-//! activity alive until the game exits (`--presence-watch`).
+//! activity alive and finishes the playtime of the game (`--presence-watch`).
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -67,18 +67,25 @@ impl Presence {
         }
     }
 
-    /// Called when the launcher exits: a detached helper takes over the activity
-    /// of the newest running game.
+    /// Called when the launcher exits: a detached helper stays with every
+    /// running game to finish its playtime, and the helper of the newest game
+    /// also holds the Discord activity.
     pub fn hand_off(&self) {
         let Ok(mut s) = self.0.lock() else { return };
         activity(&mut s);
-        if !(s.enabled && s.keep) {
-            return;
+        let pid_of = |g: &Game| g.child.lock().ok().and_then(|c| c.as_ref().map(Child::id));
+        let discord_game = if s.enabled && s.keep { s.games.last() } else { None };
+        let discord_pid = discord_game.and_then(pid_of);
+        let mut covered = false;
+        for (pid, dir, started) in crate::playtime::running() {
+            let game = s.games.iter().find(|g| pid_of(g) == Some(pid));
+            let (name, version) = game.map(|g| (g.name.as_str(), g.version.as_str())).unwrap_or_default();
+            let discord = discord_pid == Some(pid);
+            covered |= discord;
+            spawn_helper(pid, started, version, name, Some(&dir), discord);
         }
-        let Some(g) = s.games.last() else { return };
-        let pid = g.child.lock().ok().and_then(|c| c.as_ref().map(Child::id));
-        if let Some(pid) = pid {
-            spawn_helper(pid, g.started, &g.version, &g.name);
+        if let (Some(g), Some(pid), false) = (discord_game, discord_pid, covered) {
+            spawn_helper(pid, g.started, &g.version, &g.name, None, true);
         }
     }
 }
@@ -217,7 +224,8 @@ fn connect() -> Option<Pipe> {
 // ----- Detached helper ---------------------------------------------------
 
 /// Runs the headless watcher when started with `--presence-watch`.
-/// Arguments: game pid, start time, Minecraft version, instance name.
+/// Arguments: game pid, start time, Minecraft version, instance name, and
+/// optionally the instance folder (playtime) and "1" or "0" (Discord activity).
 /// Returns true when the process was a helper and should exit.
 pub fn run_helper() -> bool {
     let args: Vec<String> = std::env::args().collect();
@@ -230,7 +238,9 @@ pub fn run_helper() -> bool {
         args.get(4),
         args.get(5),
     ) {
-        watch(pid, started, version, name);
+        let dir = args.get(6).filter(|d| !d.is_empty()).map(PathBuf::from);
+        let discord = args.get(7).is_none_or(|a| a == "1");
+        watch(pid, started, version, name, dir.as_deref(), discord);
     }
     true
 }
@@ -247,7 +257,20 @@ fn helper_running() -> bool {
     read_helper_pid().is_some_and(|pid| pid != std::process::id() && process_alive(pid))
 }
 
-fn watch(game: u32, started: u64, version: &str, name: &str) {
+fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool) {
+    if discord {
+        watch_activity(game, started, version, name);
+    } else {
+        while process_alive(game) {
+            std::thread::sleep(TICK);
+        }
+    }
+    if let Some(dir) = dir {
+        crate::playtime::record(dir, started, crate::playtime::now_ms());
+    }
+}
+
+fn watch_activity(game: u32, started: u64, version: &str, name: &str) {
     let me = std::process::id();
     if let Some(f) = helper_file() {
         let _ = std::fs::write(f, me.to_string());
@@ -282,7 +305,7 @@ fn watch(game: u32, started: u64, version: &str, name: &str) {
     }
 }
 
-fn spawn_helper(game: u32, started: u64, version: &str, name: &str) {
+fn spawn_helper(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool) {
     // The AppImage path, not current_exe(): that one points into a temporary mount.
     let exe = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
@@ -294,6 +317,8 @@ fn spawn_helper(game: u32, started: u64, version: &str, name: &str) {
         .arg(started.to_string())
         .arg(version)
         .arg(name)
+        .arg(dir.map(|d| d.as_os_str().to_owned()).unwrap_or_default())
+        .arg(if discord { "1" } else { "0" })
         .env_remove("APPIMAGE")
         .env_remove("APPDIR")
         .env_remove("ARGV0")
@@ -373,6 +398,24 @@ mod tests {
         b.read_exact(&mut got).unwrap();
         assert_eq!(&got[..8], &[0, 0, 0, 0, 7, 0, 0, 0]);
         assert_eq!(&got[8..], br#"{"v":1}"#);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_records_playtime_when_the_game_exits() {
+        let dir = std::env::temp_dir().join(format!("nebula-helper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut game = Command::new("sleep").arg("1").spawn().unwrap();
+        let started = crate::playtime::now_ms() - 126_000;
+        let pid = game.id();
+        let waiter = std::thread::spawn(move || game.wait());
+        watch(pid, started, "1.21", "Test", Some(&dir), false);
+        waiter.join().unwrap().unwrap();
+        let p = crate::playtime::load(&dir);
+        assert!((126..=130).contains(&p.total_secs), "got {}", p.total_secs);
+        assert_eq!(p.sessions, 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

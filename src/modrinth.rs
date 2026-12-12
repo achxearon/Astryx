@@ -287,6 +287,7 @@ pub fn save_pack_manifest(instance: &Path, manifest: &ModManifest) -> Result<()>
 /// Records a pack in the manifest, replacing an older install of the same project.
 /// Returns the file name of the replaced pack when it differs from the new one.
 pub fn record_pack(instance: &Path, entry: ModEntry) -> Result<Option<String>> {
+    let _guard = manifest_guard();
     let mut manifest = load_pack_manifest(instance);
     let mut stale = None;
     if let Some(pos) = manifest.mods.iter().position(|m| m.project_id == entry.project_id) {
@@ -329,8 +330,34 @@ pub fn install_pack(
     Ok(entry)
 }
 
-pub fn save_manifest_pub(instance: &Path, manifest: &ModManifest) -> Result<()> {
-    save_manifest(instance, manifest)
+/// Serialises manifest read-modify-write cycles so installs running in
+/// parallel do not overwrite each other's entries.
+static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn manifest_guard() -> std::sync::MutexGuard<'static, ()> {
+    MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Merges the entries of one finished install into the manifest on disk.
+/// `promoted` lists projects that were already installed and are now explicit.
+pub fn commit_entries(instance: &Path, installed: &[ModEntry], promoted: &[String]) -> Result<()> {
+    let _guard = manifest_guard();
+    let mut manifest = load_manifest(instance);
+    for pid in promoted {
+        if let Some(entry) = manifest.mods.iter_mut().find(|m| &m.project_id == pid) {
+            entry.explicit = true;
+        }
+    }
+    for entry in installed {
+        let mut entry = entry.clone();
+        if let Some(pos) = manifest.mods.iter().position(|m| m.project_id == entry.project_id) {
+            let old = manifest.mods.remove(pos);
+            entry.explicit = entry.explicit || old.explicit;
+        }
+        manifest.mods.push(entry);
+    }
+    manifest.mods.sort_by_key(|a| a.name.to_lowercase());
+    save_manifest(instance, &manifest)
 }
 
 pub fn set_progress_pub(progress: &Mutex<String>, msg: String) {
@@ -417,6 +444,7 @@ pub fn install_with_dependencies(
     let client = client()?;
     let mut manifest = load_manifest(instance);
     let mut installed: Vec<ModEntry> = Vec::new();
+    let mut promoted: Vec<String> = Vec::new();
     let mut visited: HashSet<String> = HashSet::new();
 
     // (project id, pinned version id, display name, explicitly requested); a missing
@@ -445,6 +473,7 @@ pub fn install_with_dependencies(
                 if let Some(entry) = manifest.mods.iter_mut().find(|m| m.project_id == pid) {
                     entry.explicit = true;
                 }
+                promoted.push(pid.clone());
             }
             enqueue_dependencies(&version, &mut queue);
             continue;
@@ -487,10 +516,7 @@ pub fn install_with_dependencies(
         enqueue_dependencies(&version, &mut queue);
     }
 
-    manifest
-        .mods
-        .sort_by_key(|a| a.name.to_lowercase());
-    save_manifest(instance, &manifest)?;
+    commit_entries(instance, &installed, &promoted)?;
     Ok(installed)
 }
 

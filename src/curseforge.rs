@@ -225,6 +225,7 @@ pub fn install_with_dependencies(
     fs::create_dir_all(&mods_dir).context("failed to create mods dir")?;
     let mut manifest = modrinth::load_manifest(instance);
     let mut installed = Vec::new();
+    let mut promoted: Vec<String> = Vec::new();
     let mut visited: HashSet<u64> = HashSet::new();
     let mut queue: Vec<(u64, String, bool)> = vec![(root, title.to_string(), true)];
 
@@ -236,6 +237,7 @@ pub fn install_with_dependencies(
         if let Some(existing) = manifest.mods.iter_mut().find(|m| m.project_id == pid) {
             if explicit {
                 existing.explicit = true;
+                promoted.push(pid.clone());
             }
             continue;
         }
@@ -282,10 +284,7 @@ pub fn install_with_dependencies(
             }
         }
     }
-    manifest
-        .mods
-        .sort_by_key(|a| a.name.to_lowercase());
-    modrinth::save_manifest_pub(instance, &manifest)?;
+    modrinth::commit_entries(instance, &installed, &promoted)?;
     Ok(installed)
 }
 

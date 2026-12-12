@@ -99,7 +99,13 @@ impl NebulaApp {
                     LaunchKind::Install => "Installing",
                     LaunchKind::Launch => "Launching",
                 };
-                let progress_text = format!("{kind_label} · {}", l.progress);
+                let live = l.live.lock().map(|p| p.clone()).unwrap_or_default();
+                let detail = if live.is_empty() { l.progress.clone() } else { live };
+                let progress_text = if detail.is_empty() {
+                    kind_label.to_string()
+                } else {
+                    format!("{kind_label} · {detail}")
+                };
                 (
                     l.id,
                     l.name.clone(),
@@ -195,31 +201,30 @@ impl NebulaApp {
                             ui.label(
                                 RichText::new(progress_text).color(MUTED).size(11.0),
                             );
-                            // Simple progress bar from the status text (no % available).
-                            let rect = ui.available_rect_before_wrap();
-                            ui.painter().rect_filled(
-                                rect,
-                                Rounding::ZERO,
-                                Color32::from_rgb(36, 36, 41),
+                                            ui.add_space(6.0);
+                            let (rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 4.0),
+                                Sense::hover(),
                             );
-                            let frac = if progress_text.contains("complete")
-                                || progress_text.contains("Launched")
-                                || progress_text.contains("Cancelled")
-                                || progress_text.contains("Error")
-                            {
-                                1.0
+                            let painter = ui.painter().with_clip_rect(rect);
+                            painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgb(36, 36, 41));
+                            if *done {
+                                let color = if failed.is_some() {
+                                    Color32::from_rgb(240, 120, 120)
+                                } else {
+                                    accent_dim()
+                                };
+                                painter.rect_filled(rect, Rounding::ZERO, color);
                             } else {
-                                0.5
-                            };
-                            if frac > 0.0 {
+                                // Indeterminate: a segment sweeping across the bar.
+                                let t = (ui.input(|i| i.time) * 0.8).fract() as f32;
+                                let seg = rect.width() * 0.3;
+                                let x = rect.left() - seg + (rect.width() + seg) * t;
                                 let fill = Rect::from_min_max(
-                                    rect.min,
-                                    egui::pos2(
-                                        rect.left() + rect.width() * frac,
-                                        rect.bottom(),
-                                    ),
+                                    egui::pos2(x, rect.top()),
+                                    egui::pos2(x + seg, rect.bottom()),
                                 );
-                                ui.painter().rect_filled(fill, Rounding::ZERO, accent_dim());
+                                painter.rect_filled(fill, Rounding::ZERO, accent_dim());
                             }
                         });
                     ui.add_space(8.0);
@@ -234,6 +239,7 @@ impl NebulaApp {
         }
         if self.active_launches.is_empty() {
             self.launch_rx = None;
+            self.launch_tx = None;
         }
     }
 

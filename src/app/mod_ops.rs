@@ -44,11 +44,21 @@ impl NebulaApp {
         let Ok(instance) = launch::instance_dir(&instance) else {
             return;
         };
+        let name = format!("Install {title}");
+        if self
+            .active_launches
+            .iter()
+            .any(|l| !l.done && l.name == name && l.mc_version == version)
+        {
+            self.status = format!("{title} is already installing.");
+            return;
+        }
         let id = self.next_launch_id;
         self.next_launch_id += 1;
+        let progress = Arc::new(Mutex::new(String::new()));
         self.active_launches.push(ActiveLaunch {
             id,
-            name: format!("Install {title}"),
+            name,
             mc_version: version.clone(),
             kind: LaunchKind::Install,
             status: if packs { "Installing resource pack..." } else { "Installing mod..." }.to_string(),
@@ -58,17 +68,15 @@ impl NebulaApp {
             done: false,
             cancel: Arc::new(AtomicBool::new(false)),
             child: Arc::new(Mutex::new(None)),
+            live: progress.clone(),
         });
-        let (tx, rx) = mpsc::channel();
-        self.launch_rx = Some(rx);
-        let progress = self.progress.clone();
+        let tx = self.launch_sender();
         ctx.request_repaint();
 
         let launch_id = id;
-        let tx = tx.clone();
         let cf_key = self.config.cf_key();
         thread::spawn(move || {
-            let _ = (|| -> Result<()> {
+            let res = (|| -> Result<String> {
                 let installed = if packs {
                     vec![if project_id.starts_with(curseforge::ID_PREFIX) {
                         curseforge::install_pack(&cf_key, &project_id, &title, &version, &instance, &progress)?
@@ -100,15 +108,12 @@ impl NebulaApp {
                     .map(|m| m.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                let _ = tx.send((
-                    launch_id,
-                    LaunchEvent::Done(Ok(format!(
-                        "{}: {names}",
-                        if packs { "Resource pack installed" } else { "Mods installed" }
-                    ))),
-                ));
-                Ok(())
+                Ok(format!(
+                    "{}: {names}",
+                    if packs { "Resource pack installed" } else { "Mods installed" }
+                ))
             })();
+            let _ = tx.send((launch_id, LaunchEvent::Done(res)));
             ctx.request_repaint();
         });
     }

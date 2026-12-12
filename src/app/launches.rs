@@ -35,10 +35,10 @@ impl NebulaApp {
             done: false,
             cancel: Arc::new(AtomicBool::new(false)),
             child: Arc::new(Mutex::new(None)),
+            live: progress.clone(),
         });
         let launch_idx = self.active_launches.len() - 1;
-        let (tx, rx) = mpsc::channel();
-        self.launch_rx = Some(rx);
+        let tx = self.launch_sender();
         let (win_w, win_h) = (self.config.window_width, self.config.window_height);
         let java = self.config.java_path.clone();
         let memory_mb = self.config.memory_mb;
@@ -163,10 +163,10 @@ impl NebulaApp {
             done: false,
             cancel: Arc::new(AtomicBool::new(false)),
             child: Arc::new(Mutex::new(None)),
+            live: progress.clone(),
         });
         let launch_idx = self.active_launches.len() - 1;
-        let (tx, rx) = mpsc::channel();
-        self.launch_rx = Some(rx);
+        let tx = self.launch_sender();
         let (win_w, win_h) = (self.config.window_width, self.config.window_height);
         let session = self.session.clone();
         let java = inst
@@ -301,10 +301,10 @@ impl NebulaApp {
             done: false,
             cancel: Arc::new(AtomicBool::new(false)),
             child: Arc::new(Mutex::new(None)),
+            live: progress.clone(),
         });
         let launch_idx = self.active_launches.len() - 1;
-        let (tx, rx) = mpsc::channel();
-        self.launch_rx = Some(rx);
+        let tx = self.launch_sender();
         let source = source.trim().to_string();
         let progress_clone = progress.clone();
         ctx.request_repaint();

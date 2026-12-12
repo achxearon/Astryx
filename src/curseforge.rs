@@ -244,6 +244,9 @@ pub fn install_with_dependencies(
     let mut queue: Vec<(u64, String, bool)> = vec![(root, title.to_string(), true)];
 
     while let Some((id, name, explicit)) = queue.pop() {
+        if modrinth::cancel_requested() {
+            break;
+        }
         if !visited.insert(id) {
             continue;
         }
@@ -280,8 +283,14 @@ pub fn install_with_dependencies(
             .iter()
             .find(|h| h.algo == 1)
             .map(|h| h.value.clone());
-        launch::download_verified(&url, &mods_dir.join(&file.file_name), sha1.as_deref(), file.file_length)
-            .with_context(|| format!("failed to install {name}"))?;
+        if let Err(e) =
+            launch::download_verified(&url, &mods_dir.join(&file.file_name), sha1.as_deref(), file.file_length)
+        {
+            if modrinth::cancel_requested() {
+                break;
+            }
+            return Err(e.context(format!("failed to install {name}")));
+        }
         let entry = ModEntry {
             project_id: pid,
             version_id: file.id.to_string(),

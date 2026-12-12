@@ -1,7 +1,9 @@
 mod art;
 mod auth;
 mod config;
+mod curseforge;
 mod instance;
+mod java;
 mod launch;
 mod loader;
 mod modpack;
@@ -48,11 +50,41 @@ enum DetailTab {
     Settings,
 }
 
+/// Window icon: the 10x10 sparkle used as the brand mark, scaled up.
+fn app_icon() -> egui::IconData {
+    const G: [&str; 10] = [
+        "..d.ll.d..", ".d..ll..d.", "..dmwwmd..", ".d.mwwm.d.", "llwwwwwwll",
+        "llwwwwwwll", ".d.mwwm.d.", "..dmwwmd..", ".d..ll..d.", "..d.ll.d..",
+    ];
+    const SCALE: usize = 12;
+    const SIZE: usize = 10 * SCALE;
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+    for (y, row) in G.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            let c: [u8; 4] = match ch {
+                b'w' => [255, 255, 255, 255],
+                b'l' => [167, 139, 250, 255],
+                b'm' => [124, 58, 237, 255],
+                b'd' => [76, 29, 149, 255],
+                _ => continue,
+            };
+            for dy in 0..SCALE {
+                for dx in 0..SCALE {
+                    let i = ((y * SCALE + dy) * SIZE + x * SCALE + dx) * 4;
+                    rgba[i..i + 4].copy_from_slice(&c);
+                }
+            }
+        }
+    }
+    egui::IconData { rgba, width: SIZE as u32, height: SIZE as u32 }
+}
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([900.0, 600.0]),
+            .with_min_inner_size([900.0, 600.0])
+            .with_icon(app_icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -150,10 +182,6 @@ fn setup_style(ctx: &egui::Context) {
     });
 }
 
-fn with_alpha(color: Color32, alpha: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
-}
-
 fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let mix = |from: u8, to: u8| (from as f32 + (to as f32 - from as f32) * t).round() as u8;
@@ -184,6 +212,7 @@ struct NebulaApp {
     progress: Arc<Mutex<String>>,
 
     mod_query: String,
+    mod_curseforge: bool,
     mod_results: Vec<modrinth::ProjectHit>,
     mod_searching: bool,
     installed_mods: Vec<modrinth::ModEntry>,
@@ -246,10 +275,10 @@ enum LaunchEvent {
 struct ActiveLaunch {
     id: u64,
     name: String,
+    mc_version: String,
     kind: LaunchKind,
     status: String,
     progress: String,
-    log: Vec<String>,
     failed: Option<String>,
     cancelled: bool,
     done: bool,
@@ -356,6 +385,7 @@ impl NebulaApp {
             loading_versions: false,
             progress: Arc::new(Mutex::new(String::new())),
             mod_query: String::new(),
+            mod_curseforge: false,
             mod_results: Vec::new(),
             mod_searching: false,
             installed_mods: Vec::new(),
@@ -480,10 +510,10 @@ impl NebulaApp {
         self.active_launches.push(ActiveLaunch {
             id,
             name: launch_name.clone(),
+            mc_version: entry.id.clone(),
             kind: launch_kind,
             status: if launch_after { "Launching..." } else { "Installing..." }.to_string(),
             progress: String::new(),
-            log: Vec::new(),
             failed: None,
             cancelled: false,
             done: false,
@@ -530,8 +560,15 @@ impl NebulaApp {
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Cancelled.".to_string()))));
                     return Ok(());
                 }
-                let mut plan =
-                    launch::install(&meta, progress_clone.clone(), cancel.clone())?;
+                // Each instance gets its own folder so two instances can share a
+                // Minecraft version and loader without colliding.
+                let dir_name = instance::unique_dir(&display_name_for_meta)?;
+                let mut plan = launch::install_into(
+                    &meta,
+                    &dir_name,
+                    progress_clone.clone(),
+                    cancel.clone(),
+                )?;
                 let is_modpack = instance::load(&plan.game_dir)
                     .map(|m| m.modpack.is_some())
                     .unwrap_or(false);
@@ -543,14 +580,16 @@ impl NebulaApp {
                         loader_version,
                         modpack: None,
                         version_url: entry.url.clone(),
-                        java_path: Some(java.clone()),
+                        java_path: if java::is_auto(&java) { None } else { Some(java.clone()) },
                         memory_mb: Some(memory_mb),
                     };
                     instance::save(&plan.game_dir, &instance_meta)?;
                 }
-                if !java.trim().is_empty() {
-                    plan.java = java;
-                }
+                plan.java = java::resolve(
+                    &java,
+                    meta.java_version.as_ref().map(|j| j.major_version),
+                    &progress_clone,
+                )?;
                 plan.memory_mb = memory_mb;
                 plan.width = win_w;
                 plan.height = win_h;
@@ -599,10 +638,10 @@ impl NebulaApp {
         self.active_launches.push(ActiveLaunch {
             id,
             name: inst.name.clone(),
+            mc_version: inst.mc_version.clone(),
             kind: LaunchKind::Launch,
             status: "Launching...".to_string(),
             progress: String::new(),
-            log: Vec::new(),
             failed: None,
             cancelled: false,
             done: false,
@@ -680,9 +719,11 @@ impl NebulaApp {
                 }
                 let mut plan =
                     launch::install_into(&meta, &dir, progress_clone.clone(), cancel.clone())?;
-                if !java.trim().is_empty() {
-                    plan.java = java;
-                }
+                plan.java = java::resolve(
+                    &java,
+                    meta.java_version.as_ref().map(|j| j.major_version),
+                    &progress_clone,
+                )?;
                 plan.memory_mb = memory_mb;
                 plan.width = win_w;
                 plan.height = win_h;
@@ -735,10 +776,10 @@ impl NebulaApp {
         self.active_launches.push(ActiveLaunch {
             id,
             name: "Modpack import".to_string(),
+            mc_version: String::new(),
             kind: LaunchKind::Install,
             status: "Importing modpack...".to_string(),
             progress: String::new(),
-            log: Vec::new(),
             failed: None,
             cancelled: false,
             done: false,
@@ -787,12 +828,22 @@ impl NebulaApp {
         if query.is_empty() || self.mod_searching {
             return;
         }
+        let use_cf = self.mod_curseforge;
+        let cf_key = self.config.curseforge_key.clone();
+        if use_cf && cf_key.trim().is_empty() {
+            self.status = "Add your CurseForge API key in Settings first.".to_string();
+            return;
+        }
         self.mod_searching = true;
         self.status = "Searching mods...".to_string();
         let (tx, rx) = mpsc::channel();
         self.mod_rx = Some(rx);
         thread::spawn(move || {
-            let res = modrinth::search(&query, &version, &loader, 20);
+            let res = if use_cf {
+                curseforge::search(&cf_key, &query, &version, &loader, 20)
+            } else {
+                modrinth::search(&query, &version, &loader, 20)
+            };
             let _ = tx.send(res);
             ctx.request_repaint();
         });
@@ -814,10 +865,10 @@ impl NebulaApp {
         self.active_launches.push(ActiveLaunch {
             id,
             name: format!("Install {title}"),
+            mc_version: version.clone(),
             kind: LaunchKind::Install,
             status: "Installing mod...".to_string(),
             progress: String::new(),
-            log: Vec::new(),
             failed: None,
             cancelled: false,
             done: false,
@@ -831,16 +882,29 @@ impl NebulaApp {
 
         let launch_id = id;
         let tx = tx.clone();
+        let cf_key = self.config.curseforge_key.clone();
         thread::spawn(move || {
             let _ = (|| -> Result<()> {
-                let installed = modrinth::install_with_dependencies(
-                    &project_id,
-                    &title,
-                    &version,
-                    &loader,
-                    &instance,
-                    &progress,
-                )?;
+                let installed = if project_id.starts_with(curseforge::ID_PREFIX) {
+                    curseforge::install_with_dependencies(
+                        &cf_key,
+                        &project_id,
+                        &title,
+                        &version,
+                        &loader,
+                        &instance,
+                        &progress,
+                    )?
+                } else {
+                    modrinth::install_with_dependencies(
+                        &project_id,
+                        &title,
+                        &version,
+                        &loader,
+                        &instance,
+                        &progress,
+                    )?
+                };
                 let names = installed
                     .iter()
                     .map(|m| m.name.as_str())
@@ -912,12 +976,6 @@ impl NebulaApp {
                 self.status = "Signed out.".to_string();
             }
             Err(e) => self.status = format!("Sign-out error: {e:#}"),
-        }
-    }
-
-    fn set_progress(&self, msg: &str) {
-        if let Ok(mut p) = self.progress.lock() {
-            *p = msg.to_string();
         }
     }
 
@@ -1089,7 +1147,7 @@ impl NebulaApp {
         }
         // Snapshot launch data for rendering; actions are applied after egui
         // returns so we don't borrow self mutably while iterating.
-        let rows: Vec<(u64, String, bool, bool, Option<String>, String)> = self
+        let rows: Vec<(u64, String, bool, bool, Option<String>, String, String)> = self
             .active_launches
             .iter()
             .map(|l| {
@@ -1105,6 +1163,7 @@ impl NebulaApp {
                     l.cancelled,
                     l.failed.clone(),
                     progress_text,
+                    l.mc_version.clone(),
                 )
             })
             .collect();
@@ -1124,13 +1183,26 @@ impl NebulaApp {
                 ui.label(RichText::new("Active launches").size(13.0).strong());
                 ui.add_space(8.0);
 
-                for (id, name, done, cancelled, failed, progress_text) in &rows {
+                for (id, name, done, cancelled, failed, progress_text, mc_version) in &rows {
+                    if !mc_version.is_empty() {
+                        self.art.request(mc_version, ctx);
+                    }
+                    let art_tex = self.art.get(mc_version).cloned();
                     egui::Frame::none()
                         .fill(CARD)
                         .stroke(Stroke::new(1.0_f32, BORDER))
                         .rounding(Rounding::same(18.0))
                         .inner_margin(egui::Margin::symmetric(12.0, 10.0))
                         .show(ui, |ui| {
+                            if let Some(tex) = &art_tex {
+                                let (banner, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 40.0),
+                                    Sense::hover(),
+                                );
+                                art::paint_cover(ui, tex, banner, 12.0);
+                                ui::scrim(ui, banner, 12.0, 30);
+                                ui.add_space(6.0);
+                            }
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(name).size(13.0).strong());
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

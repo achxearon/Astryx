@@ -1,0 +1,167 @@
+//! Java discovery and download (Eclipse Temurin JRE via the Adoptium API).
+
+use anyhow::{bail, Context, Result};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+use crate::launch;
+
+fn set_progress(progress: &Mutex<String>, msg: String) {
+    if let Ok(mut p) = progress.lock() {
+        *p = msg;
+    }
+}
+
+/// True when the setting means "pick Java automatically".
+pub fn is_auto(setting: &str) -> bool {
+    let s = setting.trim();
+    s.is_empty() || s == "java"
+}
+
+/// Parses the major version out of `java -version` output.
+pub fn parse_major(output: &str) -> Option<u32> {
+    let start = output.find('"')? + 1;
+    let rest = &output[start..];
+    let end = rest.find('"')?;
+    let ver = &rest[..end];
+    let mut parts = ver.split(['.', '_', '-', '+']);
+    let first: u32 = parts.next()?.parse().ok()?;
+    if first == 1 {
+        parts.next()?.parse().ok() // 1.8.0_xxx -> 8
+    } else {
+        Some(first)
+    }
+}
+
+pub fn major_of(java: &Path) -> Option<u32> {
+    let out = Command::new(java).arg("-version").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stderr).to_string()
+        + &String::from_utf8_lossy(&out.stdout);
+    parse_major(&text)
+}
+
+fn managed_root() -> Result<PathBuf> {
+    Ok(launch::data_dir()?.join("java"))
+}
+
+fn managed_java(major: u32) -> Option<PathBuf> {
+    let dir = managed_root().ok()?.join(major.to_string());
+    let candidate = dir.join("bin").join("java");
+    candidate.is_file().then_some(candidate)
+}
+
+fn candidates() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        out.push(PathBuf::from(home).join("bin/java"));
+    }
+    let mut roots: Vec<PathBuf> = vec![PathBuf::from("/usr/lib/jvm"), PathBuf::from("/usr/lib64/jvm")];
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        roots.push(home.join(".sdkman/candidates/java"));
+        roots.push(home.join(".jdks"));
+    }
+    for root in roots {
+        if let Ok(entries) = fs::read_dir(root) {
+            for e in entries.flatten() {
+                out.push(e.path().join("bin/java"));
+            }
+        }
+    }
+    out.push(PathBuf::from("java"));
+    out
+}
+
+/// Finds an installed Java: exact major first, otherwise the lowest newer one.
+fn find_installed(required: u32) -> Option<PathBuf> {
+    if let Some(p) = managed_java(required) {
+        return Some(p);
+    }
+    let mut best: Option<(u32, PathBuf)> = None;
+    for path in candidates() {
+        if path.is_absolute() && !path.is_file() {
+            continue;
+        }
+        let Some(major) = major_of(&path) else { continue };
+        if major < required {
+            continue;
+        }
+        if major == required {
+            return Some(path);
+        }
+        if best.as_ref().map(|(m, _)| major < *m).unwrap_or(true) {
+            best = Some((major, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn download_jre(major: u32, progress: &Mutex<String>) -> Result<PathBuf> {
+    let root = managed_root()?;
+    fs::create_dir_all(&root).context("failed to create java dir")?;
+    let url = format!(
+        "https://api.adoptium.net/v3/binary/latest/{major}/ga/linux/x64/jre/hotspot/normal/eclipse"
+    );
+    set_progress(progress, format!("Downloading Java {major}..."));
+    let archive = root.join(format!("jre-{major}.tar.gz"));
+    let _ = fs::remove_file(&archive);
+    launch::download_verified(&url, &archive, None, None)
+        .with_context(|| format!("failed to download Java {major}"))?;
+
+    set_progress(progress, format!("Unpacking Java {major}..."));
+    let tmp = root.join(format!("{major}.tmp"));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp)?;
+    let status = Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&tmp)
+        .arg("--strip-components=1")
+        .status()
+        .context("failed to run tar")?;
+    let _ = fs::remove_file(&archive);
+    if !status.success() {
+        let _ = fs::remove_dir_all(&tmp);
+        bail!("failed to unpack Java {major}");
+    }
+    let dest = root.join(major.to_string());
+    let _ = fs::remove_dir_all(&dest);
+    fs::rename(&tmp, &dest).context("failed to install Java")?;
+    managed_java(major).with_context(|| format!("Java {major} unpacked without bin/java"))
+}
+
+/// Resolves the Java executable to launch with. A user-set path always wins.
+pub fn resolve(setting: &str, required: Option<u32>, progress: &Mutex<String>) -> Result<String> {
+    if !is_auto(setting) {
+        return Ok(setting.trim().to_string());
+    }
+    let required = required.unwrap_or(8);
+    if let Some(path) = find_installed(required) {
+        return Ok(path.to_string_lossy().to_string());
+    }
+    let path = download_jre(required, progress)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_versions() {
+        assert_eq!(parse_major("openjdk version \"21.0.4\" 2024"), Some(21));
+        assert_eq!(parse_major("java version \"1.8.0_392\""), Some(8));
+        assert_eq!(parse_major("openjdk version \"25\" 2025"), Some(25));
+        assert_eq!(parse_major("nothing"), None);
+    }
+
+    #[test]
+    fn auto_setting() {
+        assert!(is_auto(""));
+        assert!(is_auto("java"));
+        assert!(!is_auto("/usr/bin/java"));
+    }
+}

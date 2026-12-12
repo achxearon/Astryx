@@ -41,6 +41,9 @@ pub struct Config {
     pub window_height: u32,
     #[serde(default)]
     pub last_played: String,
+    /// User-supplied CurseForge API key (never hardcoded).
+    #[serde(default)]
+    pub curseforge_key: String,
 }
 
 impl Default for Config {
@@ -53,6 +56,7 @@ impl Default for Config {
             window_width: default_width(),
             window_height: default_height(),
             last_played: String::new(),
+            curseforge_key: String::new(),
         }
     }
 }

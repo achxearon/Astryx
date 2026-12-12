@@ -3,7 +3,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
@@ -18,6 +17,7 @@ pub struct VersionMeta {
     pub main_class: String,
     #[serde(rename = "assetIndex")]
     pub asset_index: AssetIndex,
+    #[allow(dead_code)]
     pub assets: String,
     pub downloads: Downloads,
     pub libraries: Vec<Library>,
@@ -26,7 +26,6 @@ pub struct VersionMeta {
     #[serde(rename = "minecraftArguments", default)]
     pub minecraft_arguments: Option<String>,
     #[serde(rename = "javaVersion", default)]
-    #[allow(dead_code)] // used by Java auto-detection (task 6)
     pub java_version: Option<JavaVersion>,
 }
 
@@ -50,6 +49,10 @@ pub struct Downloads {
 #[derive(Debug, Deserialize, Clone)]
 pub struct Download {
     pub url: String,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -75,6 +78,10 @@ pub struct Artifact {
     pub path: String,
     #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -156,10 +163,6 @@ pub fn version_meta_from_json(json: &Value) -> Result<VersionMeta> {
     serde_json::from_value(json.clone()).context("failed to parse version metadata")
 }
 
-pub fn fetch_version_meta(entry: &mojang::VersionEntry) -> Result<VersionMeta> {
-    version_meta_from_json(&fetch_version_json(entry)?)
-}
-
 /// Maven coordinate to relative path: group:artifact:version[:classifier][@ext].
 pub fn maven_rel_path(coord: &str) -> Option<String> {
     let (base, ext) = match coord.split_once('@') {
@@ -192,7 +195,12 @@ pub fn ensure_client_jar(meta: &VersionMeta) -> Result<PathBuf> {
     let versions_dir = data_dir()?.join("versions").join(&meta.id);
     fs::create_dir_all(&versions_dir).context("failed to create versions dir")?;
     let path = versions_dir.join(format!("{}.jar", meta.id));
-    download_file(&meta.downloads.client.url, &path)?;
+    download_verified(
+        &meta.downloads.client.url,
+        &path,
+        meta.downloads.client.sha1.as_deref(),
+        meta.downloads.client.size,
+    )?;
     Ok(path)
 }
 
@@ -203,8 +211,29 @@ fn set_progress(progress: &Mutex<String>, msg: String) {
 }
 
 pub(crate) fn download_file(url: &str, dest: &Path) -> Result<()> {
-    if dest.exists() {
-        return Ok(());
+    download_verified(url, dest, None, None)
+}
+
+fn sha1_hex(bytes: &[u8]) -> String {
+    use sha1::{Digest, Sha1};
+    let mut h = Sha1::new();
+    h.update(bytes);
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Downloads `url` to `dest`, retrying and verifying size and SHA-1 when known.
+/// An existing file is kept only if its size matches (when a size is given).
+pub(crate) fn download_verified(
+    url: &str,
+    dest: &Path,
+    sha1: Option<&str>,
+    size: Option<u64>,
+) -> Result<()> {
+    if let Ok(meta) = fs::metadata(dest) {
+        if meta.is_file() && size.map(|s| s == meta.len()).unwrap_or(true) {
+            return Ok(());
+        }
+        let _ = fs::remove_file(dest);
     }
     if url.is_empty() {
         bail!("cannot download {}: missing URL", dest.display());
@@ -212,15 +241,52 @@ pub(crate) fn download_file(url: &str, dest: &Path) -> Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).context("failed to create download dir")?;
     }
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut last_err = None;
+    for attempt in 1..=3u64 {
+        match fetch_checked(url, sha1, size) {
+            Ok(bytes) => {
+                let tmp = dest.with_extension("part");
+                fs::write(&tmp, &bytes)
+                    .with_context(|| format!("failed to write {name}"))?;
+                fs::rename(&tmp, dest).with_context(|| format!("failed to save {name}"))?;
+                return Ok(());
+            }
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 3 {
+                    std::thread::sleep(std::time::Duration::from_millis(500 * attempt));
+                }
+            }
+        }
+    }
+    Err(last_err
+        .unwrap_or_else(|| anyhow::anyhow!("download failed"))
+        .context(format!("could not download {name} after 3 attempts")))
+}
+
+fn fetch_checked(url: &str, sha1: Option<&str>, size: Option<u64>) -> Result<Vec<u8>> {
     let bytes = reqwest::blocking::get(url)
-        .with_context(|| format!("failed to download {url}"))?
+        .with_context(|| format!("request failed: {url}"))?
         .error_for_status()
-        .with_context(|| format!("download returned an error: {url}"))?
+        .with_context(|| format!("server returned an error: {url}"))?
         .bytes()
-        .context("failed to read download bytes")?;
-    let mut f = fs::File::create(dest).context("failed to create file")?;
-    f.write_all(&bytes).context("failed to write file")?;
-    Ok(())
+        .context("connection dropped while downloading")?;
+    if let Some(expected) = size {
+        if bytes.len() as u64 != expected {
+            bail!("size mismatch: expected {expected} bytes, got {}", bytes.len());
+        }
+    }
+    if let Some(expected) = sha1 {
+        let actual = sha1_hex(&bytes);
+        if !actual.eq_ignore_ascii_case(expected) {
+            bail!("SHA-1 mismatch: expected {expected}, got {actual}");
+        }
+    }
+    Ok(bytes.to_vec())
 }
 
 fn feature_enabled(_name: &str) -> bool {
@@ -272,15 +338,12 @@ fn library_artifact(lib: &Library) -> Option<Artifact> {
     let path = maven_rel_path(&lib.name)?;
     let base = lib.url.as_deref()?;
     let url = format!("{}/{}", base.trim_end_matches('/'), path);
-    Some(Artifact { path, url })
-}
-
-pub fn install(
-    meta: &VersionMeta,
-    progress: Arc<Mutex<String>>,
-    cancel: Arc<AtomicBool>,
-) -> Result<LaunchPlan> {
-    install_into(meta, &meta.id, progress, cancel)
+    Some(Artifact {
+        path,
+        url,
+        sha1: None,
+        size: None,
+    })
 }
 
 /// Installs the version into a named instance directory instead of the default
@@ -319,7 +382,12 @@ pub fn install_into(
             continue; // generated locally by loader installers
         }
         set_progress(&progress, format!("Libraries {}/{}...", i + 1, total));
-        download_file(&art.url, &libraries_dir.join(&art.path))?;
+        download_verified(
+            &art.url,
+            &libraries_dir.join(&art.path),
+            art.sha1.as_deref(),
+            art.size,
+        )?;
     }
 
     set_progress(&progress, "Downloading asset index...".to_string());
@@ -336,9 +404,13 @@ pub fn install_into(
         .and_then(|o| o.as_object())
         .context("asset index missing objects")?;
 
-    let hashes: Vec<String> = objects
+    let hashes: Vec<(String, u64)> = objects
         .values()
-        .filter_map(|v| v.get("hash")?.as_str().map(str::to_string))
+        .filter_map(|v| {
+            let hash = v.get("hash")?.as_str()?.to_string();
+            let size = v.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+            Some((hash, size))
+        })
         .collect();
     let total_assets = hashes.len();
     let done = Arc::new(Mutex::new(0usize));
@@ -351,7 +423,7 @@ pub fn install_into(
         let done = done.clone();
         let cancel = cancel.clone();
         handles.push(std::thread::spawn(move || -> Result<()> {
-            for hash in chunk {
+            for (hash, size) in chunk {
                 if cancel.load(Ordering::Relaxed) {
                     bail!("install cancelled");
                 }
@@ -361,7 +433,8 @@ pub fn install_into(
                 let prefix = &hash[0..2];
                 let url = format!("https://resources.download.minecraft.net/{prefix}/{hash}");
                 let dest = assets_dir.join("objects").join(prefix).join(&hash);
-                download_file(&url, &dest)?;
+                let size = if size > 0 { Some(size) } else { None };
+                download_verified(&url, &dest, Some(&hash), size)?;
                 let mut d = match done.lock() {
                     Ok(d) => d,
                     Err(_) => continue,
@@ -578,7 +651,7 @@ mod tests {
         let meta = version_meta_from_json(&json).expect("version meta");
         let progress = Arc::new(Mutex::new(String::new()));
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut plan = install(&meta, progress, cancel).expect("install");
+        let mut plan = install_into(&meta, &meta.id.clone(), progress, cancel).expect("install");
         eprintln!("install complete: {}", meta.id);
 
         match crate::auth::load_session() {

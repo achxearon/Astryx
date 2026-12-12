@@ -20,7 +20,7 @@ fn card_frame() -> egui::Frame {
         })
 }
 
-fn scrim(ui: &egui::Ui, rect: Rect, radius: f32, base: u8) {
+pub(super) fn scrim(ui: &egui::Ui, rect: Rect, radius: f32, base: u8) {
     ui.painter().rect_filled(rect, Rounding::same(radius), Color32::from_black_alpha(base));
     let n = 12;
     for i in 0..n {
@@ -180,24 +180,6 @@ fn mod_count(dir: &str) -> usize {
         .unwrap_or(0)
 }
 
-fn draw_check(painter: &egui::Painter, center: egui::Pos2, color: Color32) {
-    let stroke = Stroke::new(1.6_f32, color);
-    painter.line_segment(
-        [
-            egui::pos2(center.x - 4.5, center.y),
-            egui::pos2(center.x - 1.5, center.y + 3.5),
-        ],
-        stroke,
-    );
-    painter.line_segment(
-        [
-            egui::pos2(center.x - 1.5, center.y + 3.5),
-            egui::pos2(center.x + 5.0, center.y - 4.0),
-        ],
-        stroke,
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Topographic background texture
 // ---------------------------------------------------------------------------
@@ -324,51 +306,6 @@ fn make_topo(w: usize, h: usize) -> egui::ColorImage {
     }
 }
 
-/// Maps a progress message to a stage index (0-5) and a fraction within it.
-fn launch_stage(msg: &str) -> (usize, f32) {
-    let lower = msg.to_lowercase();
-    let stage = if lower.contains("launched") {
-        5
-    } else if lower.contains("complete") {
-        4
-    } else if lower.contains("asset") {
-        3
-    } else if lower.contains("librar") {
-        2
-    } else if lower.contains("client") {
-        1
-    } else {
-        0
-    };
-    let mut frac = 0.0;
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1;
-            }
-            if i < bytes.len() && bytes[i] == b'/' {
-                let a: f32 = lower[start..i].parse().unwrap_or(0.0);
-                let mut j = i + 1;
-                let b_start = j;
-                while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
-                let b: f32 = lower[b_start..j].parse().unwrap_or(0.0);
-                if b > 0.0 {
-                    frac = (a / b).clamp(0.0, 1.0);
-                }
-                break;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    (stage, frac)
-}
-
 // ---------------------------------------------------------------------------
 // App UI
 // ---------------------------------------------------------------------------
@@ -382,14 +319,14 @@ impl NebulaApp {
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             painter.image(t.id(), screen, uv, Color32::WHITE);
         }
-        let step = 16.0;
-        let dot = Color32::from_white_alpha(34);
+        let step = 28.0;
+        let dot = Color32::from_white_alpha(48);
         let mut y = screen.top() + step / 2.0;
         while y < screen.bottom() {
             let mut x = screen.left() + step / 2.0;
             while x < screen.right() {
                 let c = egui::pos2(x.round(), y.round());
-                painter.rect_filled(Rect::from_center_size(c, Vec2::splat(1.0)), Rounding::ZERO, dot);
+                painter.rect_filled(Rect::from_center_size(c, Vec2::splat(0.7)), Rounding::ZERO, dot);
                 x += step;
             }
             y += step;
@@ -668,6 +605,11 @@ impl NebulaApp {
                         ui.allocate_exact_size(Vec2::new(card_w, 74.0), Sense::click());
                     let fill = if response.hovered() { CARD_HI } else { CARD };
                     ui.painter().rect_filled(rect, Rounding::same(20.0), fill);
+                    self.art.request(&inst.mc_version, ctx);
+                    if let Some(tex) = self.art.get(&inst.mc_version) {
+                        crate::art::paint_cover(ui, tex, rect, 12.0);
+                        scrim(ui, rect, 20.0, if response.hovered() { 5 } else { 30 });
+                    }
                     ui.painter().rect_stroke(
                         rect,
                         Rounding::same(20.0),
@@ -896,12 +838,14 @@ impl NebulaApp {
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 search = true;
             }
-            pill(ui, "Modrinth", true);
-            ui.add_enabled(false, egui::Button::new(RichText::new("CurseForge").size(13.5).color(MUTED))
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::NONE)
-                .min_size(Vec2::new(0.0, 34.0)))
-                .on_disabled_hover_text("CurseForge support is coming soon");
+            if pill(ui, "Modrinth", !self.mod_curseforge).clicked() && self.mod_curseforge {
+                self.mod_curseforge = false;
+                self.mod_results.clear();
+            }
+            if pill(ui, "CurseForge", self.mod_curseforge).clicked() && !self.mod_curseforge {
+                self.mod_curseforge = true;
+                self.mod_results.clear();
+            }
             if self.mod_searching {
                 ui.spinner();
             }
@@ -962,7 +906,11 @@ impl NebulaApp {
 
         if self.mod_results.is_empty() {
             ui.label(
-                RichText::new("Search to see mods from Modrinth for this instance.")
+                RichText::new(if self.mod_curseforge {
+                    "Search to see mods from CurseForge for this instance."
+                } else {
+                    "Search to see mods from Modrinth for this instance."
+                })
                     .color(MUTED)
                     .size(13.0),
             );
@@ -1257,6 +1205,19 @@ impl NebulaApp {
         }
         back.on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.add_space(8.0);
+
+        self.art.request(&inst.mc_version, ctx);
+        if let Some(tex) = self.art.get(&inst.mc_version) {
+            let (banner, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), 120.0),
+                Sense::hover(),
+            );
+            crate::art::paint_cover(ui, tex, banner, 12.0);
+            scrim(ui, banner, 20.0, 30);
+            ui.painter()
+                .rect_stroke(banner, Rounding::same(20.0), Stroke::new(1.0_f32, BORDER));
+            ui.add_space(14.0);
+        }
 
         let mut play = false;
         let mut folder = false;
@@ -1743,6 +1704,17 @@ impl NebulaApp {
         ui.add(
             egui::TextEdit::singleline(&mut self.config.java_path)
                 .hint_text("Auto-detect")
+                .margin(Vec2::new(14.0, 12.0))
+                .desired_width(f32::INFINITY),
+        );
+
+        ui.add_space(14.0);
+        field_label(ui, "CurseForge API key");
+        ui.add_space(2.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.config.curseforge_key)
+                .password(true)
+                .hint_text("Optional, from console.curseforge.com")
                 .margin(Vec2::new(14.0, 12.0))
                 .desired_width(f32::INFINITY),
         );

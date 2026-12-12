@@ -1,0 +1,264 @@
+//! CurseForge mod search and install. Requires a user-supplied API key.
+
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use crate::launch;
+use crate::modrinth::{self, ModEntry, ProjectHit};
+
+const API: &str = "https://api.curseforge.com/v1";
+const GAME_MINECRAFT: u32 = 432;
+const CLASS_MODS: u32 = 6;
+pub const ID_PREFIX: &str = "cf:";
+
+#[derive(Deserialize)]
+struct Page<T> {
+    data: T,
+}
+
+#[derive(Deserialize)]
+struct CfMod {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(rename = "downloadCount", default)]
+    download_count: f64,
+}
+
+#[derive(Deserialize)]
+struct CfFile {
+    id: u64,
+    #[serde(rename = "displayName", default)]
+    display_name: String,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(rename = "fileDate", default)]
+    file_date: String,
+    #[serde(rename = "downloadUrl", default)]
+    download_url: Option<String>,
+    #[serde(rename = "fileLength", default)]
+    file_length: Option<u64>,
+    #[serde(default)]
+    hashes: Vec<CfHash>,
+    #[serde(default)]
+    dependencies: Vec<CfDep>,
+}
+
+#[derive(Deserialize)]
+struct CfHash {
+    value: String,
+    algo: u32,
+}
+
+#[derive(Deserialize)]
+struct CfDep {
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "relationType")]
+    relation_type: u32,
+}
+
+fn client(key: &str) -> Result<reqwest::blocking::Client> {
+    if key.trim().is_empty() {
+        bail!("Add your CurseForge API key in Settings first.");
+    }
+    let mut headers = reqwest::header::HeaderMap::new();
+    let mut value = reqwest::header::HeaderValue::from_str(key.trim())
+        .context("CurseForge API key contains invalid characters")?;
+    value.set_sensitive(true);
+    headers.insert("x-api-key", value);
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .user_agent(format!("nebula/{}", env!("CARGO_PKG_VERSION")))
+        .default_headers(headers)
+        .build()
+        .context("failed to build http client")
+}
+
+fn loader_type(loader: &str) -> Option<u32> {
+    match loader {
+        "Forge" => Some(1),
+        "Fabric" => Some(4),
+        "Quilt" => Some(5),
+        "NeoForge" => Some(6),
+        _ => None,
+    }
+}
+
+fn get<T: for<'de> Deserialize<'de>>(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    query: &[(&str, String)],
+) -> Result<T> {
+    let resp = client
+        .get(url)
+        .query(query)
+        .send()
+        .context("CurseForge request failed")?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        bail!("CurseForge rejected the API key. Check it in Settings.");
+    }
+    resp.error_for_status()
+        .context("CurseForge returned an error")?
+        .json()
+        .context("failed to parse CurseForge response")
+}
+
+/// Searches mods; results use `cf:<id>` as project_id so installs can be routed.
+pub fn search(
+    key: &str,
+    query: &str,
+    game_version: &str,
+    loader: &str,
+    limit: u32,
+) -> Result<Vec<ProjectHit>> {
+    let client = client(key)?;
+    let mut q: Vec<(&str, String)> = vec![
+        ("gameId", GAME_MINECRAFT.to_string()),
+        ("classId", CLASS_MODS.to_string()),
+        ("searchFilter", query.to_string()),
+        ("gameVersion", game_version.to_string()),
+        ("sortField", "2".to_string()),
+        ("sortOrder", "desc".to_string()),
+        ("pageSize", limit.to_string()),
+    ];
+    if let Some(t) = loader_type(loader) {
+        q.push(("modLoaderType", t.to_string()));
+    }
+    let page: Page<Vec<CfMod>> = get(&client, &format!("{API}/mods/search"), &q)?;
+    Ok(page
+        .data
+        .into_iter()
+        .map(|m| ProjectHit {
+            project_id: format!("{ID_PREFIX}{}", m.id),
+            slug: m.slug,
+            title: m.name,
+            description: m.summary,
+            downloads: m.download_count as u64,
+        })
+        .collect())
+}
+
+fn latest_file(
+    client: &reqwest::blocking::Client,
+    mod_id: u64,
+    game_version: &str,
+    loader: &str,
+) -> Result<CfFile> {
+    let mut q: Vec<(&str, String)> = vec![
+        ("gameVersion", game_version.to_string()),
+        ("pageSize", "20".to_string()),
+    ];
+    if let Some(t) = loader_type(loader) {
+        q.push(("modLoaderType", t.to_string()));
+    }
+    let page: Page<Vec<CfFile>> = get(client, &format!("{API}/mods/{mod_id}/files"), &q)?;
+    let mut files = page.data;
+    files.sort_by(|a, b| b.file_date.cmp(&a.file_date));
+    files
+        .into_iter()
+        .next()
+        .with_context(|| format!("no CurseForge file for {game_version} / {loader}"))
+}
+
+fn mod_name(client: &reqwest::blocking::Client, mod_id: u64) -> String {
+    get::<Page<CfMod>>(client, &format!("{API}/mods/{mod_id}"), &[])
+        .map(|p| p.data.name)
+        .unwrap_or_else(|_| format!("CurseForge {mod_id}"))
+}
+
+/// Installs a mod and its required dependencies into `instance`.
+pub fn install_with_dependencies(
+    key: &str,
+    project_id: &str,
+    title: &str,
+    game_version: &str,
+    loader: &str,
+    instance: &Path,
+    progress: &Mutex<String>,
+) -> Result<Vec<ModEntry>> {
+    let root: u64 = project_id
+        .strip_prefix(ID_PREFIX)
+        .unwrap_or(project_id)
+        .parse()
+        .context("invalid CurseForge project id")?;
+    if loader_type(loader).is_none() {
+        bail!("Select Fabric, Quilt, NeoForge or Forge to install mods.");
+    }
+    let client = client(key)?;
+    let mods_dir = instance.join("mods");
+    fs::create_dir_all(&mods_dir).context("failed to create mods dir")?;
+    let mut manifest = modrinth::load_manifest(instance);
+    let mut installed = Vec::new();
+    let mut visited: HashSet<u64> = HashSet::new();
+    let mut queue: Vec<(u64, String, bool)> = vec![(root, title.to_string(), true)];
+
+    while let Some((id, name, explicit)) = queue.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let pid = format!("{ID_PREFIX}{id}");
+        if let Some(existing) = manifest.mods.iter_mut().find(|m| m.project_id == pid) {
+            if explicit {
+                existing.explicit = true;
+            }
+            continue;
+        }
+        let name = if name.is_empty() { mod_name(&client, id) } else { name };
+        modrinth::set_progress_pub(progress, format!("Installing {name}..."));
+        let file = match latest_file(&client, id, game_version, loader) {
+            Ok(f) => f,
+            Err(e) if !explicit => {
+                modrinth::set_progress_pub(progress, format!("Skipped dependency {name}: {e}"));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(url) = file.download_url.clone().filter(|u| !u.is_empty()) else {
+            if explicit {
+                bail!("{name}: the author disabled downloads outside CurseForge. Install it manually.");
+            }
+            modrinth::set_progress_pub(
+                progress,
+                format!("Skipped dependency {name}: downloads disabled by its author"),
+            );
+            continue;
+        };
+        let sha1 = file
+            .hashes
+            .iter()
+            .find(|h| h.algo == 1)
+            .map(|h| h.value.clone());
+        launch::download_verified(&url, &mods_dir.join(&file.file_name), sha1.as_deref(), file.file_length)
+            .with_context(|| format!("failed to install {name}"))?;
+        let entry = ModEntry {
+            project_id: pid,
+            version_id: file.id.to_string(),
+            version_number: file.display_name.clone(),
+            file: file.file_name.clone(),
+            name,
+            explicit,
+        };
+        manifest.mods.push(entry.clone());
+        installed.push(entry);
+        for dep in &file.dependencies {
+            if dep.relation_type == 3 {
+                queue.push((dep.mod_id, String::new(), false));
+            }
+        }
+    }
+    manifest
+        .mods
+        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    modrinth::save_manifest_pub(instance, &manifest)?;
+    Ok(installed)
+}

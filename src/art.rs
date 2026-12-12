@@ -107,9 +107,6 @@ impl Art {
         self.textures.get(key_for(version))
     }
 
-    pub fn get_blur(&self, version: &str) -> Option<&egui::TextureHandle> {
-        self.blurred.get(key_for(version))
-    }
 }
 
 pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect, radius: f32) {

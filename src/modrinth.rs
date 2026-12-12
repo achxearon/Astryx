@@ -22,6 +22,7 @@ pub struct ProjectHit {
     pub slug: String,
     pub title: String,
     pub description: String,
+    #[allow(dead_code)]
     pub downloads: u64,
 }
 
@@ -34,6 +35,7 @@ pub struct Version {
     #[serde(default)]
     pub dependencies: Vec<Dependency>,
     #[serde(default)]
+    #[allow(dead_code)]
     pub loaders: Vec<String>,
 }
 
@@ -88,6 +90,7 @@ pub struct ModManifest {
 
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {
+    #[allow(dead_code)]
     pub version_id: String,
     pub version_number: String,
 }
@@ -250,6 +253,14 @@ pub fn load_manifest(instance: &Path) -> ModManifest {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+pub fn save_manifest_pub(instance: &Path, manifest: &ModManifest) -> Result<()> {
+    save_manifest(instance, manifest)
+}
+
+pub fn set_progress_pub(progress: &Mutex<String>, msg: String) {
+    set_progress(progress, msg);
 }
 
 fn save_manifest(instance: &Path, manifest: &ModManifest) -> Result<()> {
@@ -439,7 +450,10 @@ pub fn check_updates(
 ) -> Result<Vec<(String, UpdateInfo)>> {
     let mut out = Vec::new();
     for entry in entries {
-        if entry.project_id.is_empty() || !entry.explicit {
+        if entry.project_id.is_empty()
+            || entry.project_id.starts_with(crate::curseforge::ID_PREFIX)
+            || !entry.explicit
+        {
             continue;
         }
         set_progress(

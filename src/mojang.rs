@@ -13,6 +13,7 @@ pub struct VersionManifest {
 #[derive(Debug, Deserialize)]
 pub struct Latest {
     pub release: String,
+    #[allow(dead_code)]
     pub snapshot: String,
 }
 
@@ -23,6 +24,7 @@ pub struct VersionEntry {
     pub kind: String,
     pub url: String,
     #[serde(rename = "releaseTime")]
+    #[allow(dead_code)]
     pub release_time: String,
 }
 

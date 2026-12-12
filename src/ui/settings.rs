@@ -93,6 +93,14 @@ impl NebulaApp {
         );
 
         ui.add_space(16.0);
+        field_label(ui, "Data folder");
+        ui.add_space(2.0);
+        let data = launch::data_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        ui.label(RichText::new(data).color(MUTED).size(12.5));
+
+        ui.add_space(16.0);
         field_label(
             ui,
             &format!("Default memory · {}", gb_text(self.config.memory_mb)),

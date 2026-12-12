@@ -214,6 +214,7 @@ struct NebulaApp {
 
     mod_query: String,
     mod_curseforge: bool,
+    mod_rec_key: String,
     mod_results: Vec<modrinth::ProjectHit>,
     mod_searching: bool,
     installed_mods: Vec<modrinth::ModEntry>,
@@ -388,6 +389,7 @@ impl NebulaApp {
             progress: Arc::new(Mutex::new(String::new())),
             mod_query: String::new(),
             mod_curseforge: false,
+            mod_rec_key: String::new(),
             mod_results: Vec::new(),
             mod_searching: false,
             installed_mods: Vec::new(),
@@ -829,7 +831,7 @@ impl NebulaApp {
             return;
         };
         let query = self.mod_query.trim().to_string();
-        if query.is_empty() || self.mod_searching {
+        if self.mod_searching {
             return;
         }
         let use_cf = self.mod_curseforge;

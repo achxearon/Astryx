@@ -21,6 +21,10 @@ pub struct ModIcons {
     job_tx: Option<Sender<(String, PathBuf)>>,
     tx: Sender<(String, JarInfo)>,
     rx: Receiver<(String, JarInfo)>,
+    url_textures: HashMap<String, Option<egui::TextureHandle>>,
+    url_requested: HashSet<String>,
+    url_tx: Sender<(String, Option<egui::ColorImage>)>,
+    url_rx: Receiver<(String, Option<egui::ColorImage>)>,
 }
 
 fn key(instance: &Path, file: &str) -> String {
@@ -30,7 +34,12 @@ fn key(instance: &Path, file: &str) -> String {
 impl ModIcons {
     pub fn new() -> Self {
         let (tx, rx) = channel();
+        let (url_tx, url_rx) = channel();
         Self {
+            url_textures: HashMap::new(),
+            url_requested: HashSet::new(),
+            url_tx,
+            url_rx,
             textures: HashMap::new(),
             info: HashMap::new(),
             requested: HashSet::new(),
@@ -82,10 +91,52 @@ impl ModIcons {
         (tex, name, version)
     }
 
+    /// Remote icon (search results). Downloads in the background.
+    pub fn get_url(&mut self, url: &str, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        while let Ok((u, img)) = self.url_rx.try_recv() {
+            let tex = img
+                .map(|i| ctx.load_texture(format!("icon-{u}"), i, egui::TextureOptions::LINEAR));
+            self.url_textures.insert(u, tex);
+        }
+        if self.url_requested.insert(url.to_string()) {
+            let tx = self.url_tx.clone();
+            let ctx = ctx.clone();
+            let url = url.to_string();
+            std::thread::spawn(move || {
+                let img = fetch_icon(&url);
+                let _ = tx.send((url, img));
+                ctx.request_repaint();
+            });
+        }
+        self.url_textures.get(url).cloned().flatten()
+    }
+
     /// Forget cached data for an instance after its mods changed.
     pub fn clear(&mut self) {
         self.requested.clear();
     }
+}
+
+fn fetch_icon(url: &str) -> Option<egui::ColorImage> {
+    let bytes = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .ok()?
+        .get(url)
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .bytes()
+        .ok()?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    let small = img
+        .resize_to_fill(96, 96, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [small.width() as usize, small.height() as usize],
+        small.as_raw(),
+    ))
 }
 
 fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {

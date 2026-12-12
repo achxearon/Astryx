@@ -24,6 +24,8 @@ pub struct ProjectHit {
     pub description: String,
     #[allow(dead_code)]
     pub downloads: u64,
+    #[serde(default)]
+    pub icon_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -159,6 +161,8 @@ pub fn search(
             ("query", query),
             ("facets", facets.as_str()),
             ("limit", limit.as_str()),
+            // With no search text, list the most downloaded mods.
+            ("index", if query.is_empty() { "downloads" } else { "relevance" }),
         ])
         .send()
         .context("modrinth search request failed")?

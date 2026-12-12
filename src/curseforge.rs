@@ -31,6 +31,14 @@ struct CfMod {
     summary: String,
     #[serde(rename = "downloadCount", default)]
     download_count: f64,
+    #[serde(default)]
+    logo: Option<CfLogo>,
+}
+
+#[derive(Deserialize)]
+struct CfLogo {
+    #[serde(rename = "thumbnailUrl", default)]
+    thumbnail_url: String,
 }
 
 #[derive(Deserialize)]
@@ -144,6 +152,7 @@ pub fn search(
             title: m.name,
             description: m.summary,
             downloads: m.download_count as u64,
+            icon_url: m.logo.map(|l| l.thumbnail_url).filter(|u| !u.is_empty()),
         })
         .collect())
 }

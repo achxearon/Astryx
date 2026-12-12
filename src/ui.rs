@@ -916,18 +916,42 @@ impl NebulaApp {
         }
         ui.add_space(12.0);
 
+        // Nothing searched yet: load the most popular mods for this instance.
+        if self.mod_query.trim().is_empty() && !self.mod_searching {
+            if let Some((dir, _, loader)) = &target {
+                let key = format!("{dir}|{}|{}", self.mod_curseforge, self.config.curseforge_key.is_empty());
+                if self.mod_rec_key != key && loader != "Vanilla" {
+                    self.mod_rec_key = key;
+                    if !(self.mod_curseforge && self.config.curseforge_key.trim().is_empty()) {
+                        self.start_mod_search(ctx.clone());
+                    }
+                }
+            }
+        }
         if self.mod_results.is_empty() {
             ui.label(
-                RichText::new(if self.mod_curseforge {
-                    "Search to see mods from CurseForge for this instance."
+                RichText::new(if self.mod_searching {
+                    "Loading mods..."
+                } else if self.mod_curseforge && self.config.curseforge_key.trim().is_empty() {
+                    "Add your CurseForge API key in Settings to browse CurseForge."
                 } else {
-                    "Search to see mods from Modrinth for this instance."
+                    "No mods found."
                 })
-                    .color(MUTED)
-                    .size(13.0),
+                .color(MUTED)
+                .size(13.0),
             );
             return;
         }
+        ui.label(
+            RichText::new(if self.mod_query.trim().is_empty() {
+                "Recommended"
+            } else {
+                "Results"
+            })
+            .size(18.0)
+            .strong(),
+        );
+        ui.add_space(8.0);
 
         let can_install = target
             .as_ref()
@@ -950,6 +974,38 @@ impl NebulaApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+                            let icon_tex = hit
+                                .icon_url
+                                .as_deref()
+                                .and_then(|u| self.mod_icons.get_url(u, ctx));
+                            match icon_tex {
+                                Some(t) => egui::Image::new(egui::load::SizedTexture::new(
+                                    t.id(),
+                                    t.size_vec2(),
+                                ))
+                                .rounding(Rounding::same(10.0))
+                                .paint_at(ui, icon_rect),
+                                None => {
+                                    ui.painter().rect_filled(
+                                        icon_rect,
+                                        Rounding::same(10.0),
+                                        Color32::from_rgb(34, 30, 52),
+                                    );
+                                    ui.painter().text(
+                                        icon_rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        hit.title
+                                            .chars()
+                                            .next()
+                                            .map(|c| c.to_uppercase().to_string())
+                                            .unwrap_or_default(),
+                                        FontId::proportional(18.0),
+                                        ACCENT,
+                                    );
+                                }
+                            }
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&hit.title).size(15.0));
                                 let mut description = hit.description.clone();

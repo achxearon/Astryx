@@ -176,7 +176,7 @@ impl NebulaApp {
                 self.art.request(&inst.mc_version, ctx);
                 if let Some(tex) = self.art.get(&inst.mc_version) {
                     crate::art::paint_cover(ui, tex, rect);
-                    let a = if card.hovered() { 5 } else { 30 };
+                    let a = if card.hovered() { 45 } else { 70 };
                     scrim(ui, rect, a);
                 }
                 ui.painter()
@@ -194,7 +194,7 @@ impl NebulaApp {
                     Align2::LEFT_CENTER,
                     format!("{} · {}", loader, inst.mc_version),
                     FontId::proportional(13.0),
-                    MUTED,
+                    Color32::from_rgb(215, 215, 222),
                 );
                 let button_rect = Rect::from_min_size(
                     egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0 - 36.0),

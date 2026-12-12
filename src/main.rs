@@ -6,6 +6,7 @@ mod instance;
 mod java;
 mod launch;
 mod loader;
+mod modicons;
 mod modpack;
 mod modrinth;
 mod mojang;
@@ -240,6 +241,7 @@ struct NebulaApp {
     topo: Option<egui::TextureHandle>,
     topo_bg: Option<egui::TextureHandle>,
     art: art::Art,
+    mod_icons: modicons::ModIcons,
 
     /// Concurrent installs/launches. Replaces the old single `busy` + overlay.
     active_launches: Vec<ActiveLaunch>,
@@ -415,6 +417,7 @@ impl NebulaApp {
             topo: None,
             topo_bg: None,
             art: art::Art::new(),
+            mod_icons: modicons::ModIcons::new(),
             active_launches: Vec::new(),
             next_launch_id: 0,
             launch_rx: None,
@@ -468,6 +471,7 @@ impl NebulaApp {
             None => Vec::new(),
         };
         self.updates.clear();
+        self.mod_icons.clear();
     }
 
     fn start_refresh(&mut self, ctx: egui::Context) {

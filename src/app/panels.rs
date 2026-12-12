@@ -5,9 +5,20 @@ type LaunchRow = (u64, String, bool, bool, Option<String>, String, String);
 
 impl NebulaApp {
     pub(crate) fn bottom_bar(&mut self, ctx: &egui::Context) {
-        if self.status.is_empty() && !self.is_any_launch_active() {
-            return;
+        enum Act {
+            Check,
+            Install(selfupdate::Release),
+            Restart,
         }
+        let mut act = None;
+        let state = self.upd.clone();
+        let small = |text: String, fill: Color32, color: Color32| {
+            egui::Button::new(RichText::new(text).color(color).size(12.0))
+                .fill(fill)
+                .stroke(Stroke::NONE)
+                .rounding(Rounding::ZERO)
+                .min_size(Vec2::new(0.0, 22.0))
+        };
         egui::TopBottomPanel::bottom("statusbar")
             .frame(
                 egui::Frame::none()
@@ -20,8 +31,56 @@ impl NebulaApp {
                         ui.spinner();
                     }
                     ui.label(RichText::new(&self.status).color(MUTED).size(11.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("v{}", selfupdate::VERSION))
+                                .color(MUTED)
+                                .size(11.0),
+                        );
+                        ui.add_space(8.0);
+                        match &state {
+                            selfupdate::State::Idle => {
+                                if ui.add(small("Check for updates".into(), CARD_HI, TEXT)).clicked() {
+                                    act = Some(Act::Check);
+                                }
+                            }
+                            selfupdate::State::Checking => {
+                                ui.label(RichText::new("Checking for updates...").color(MUTED).size(11.0));
+                            }
+                            selfupdate::State::UpToDate => {
+                                ui.label(RichText::new("Up to date").color(MUTED).size(11.0));
+                            }
+                            selfupdate::State::Available(rel) => {
+                                let text = format!("Update to v{}", rel.version);
+                                if ui.add(small(text, accent_dim(), Color32::WHITE)).clicked() {
+                                    act = Some(Act::Install(rel.clone()));
+                                }
+                            }
+                            selfupdate::State::Downloading(_, p) => {
+                                ui.label(
+                                    RichText::new(format!("Updating... {}%", (p * 100.0) as u32))
+                                        .color(MUTED)
+                                        .size(11.0),
+                                );
+                            }
+                            selfupdate::State::Ready => {
+                                if ui
+                                    .add(small("Restart to finish update".into(), accent_dim(), Color32::WHITE))
+                                    .clicked()
+                                {
+                                    act = Some(Act::Restart);
+                                }
+                            }
+                        }
+                    });
                 });
             });
+        match act {
+            Some(Act::Check) => self.check_update(ctx, true),
+            Some(Act::Install(rel)) => self.install_update(ctx, rel),
+            Some(Act::Restart) => self.restart_app(),
+            None => {}
+        }
     }
 
     /// Right-side panel showing all in-flight installs/launches with per-task

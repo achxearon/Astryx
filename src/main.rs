@@ -15,6 +15,7 @@ mod modpack;
 mod modrinth;
 mod mojang;
 mod presence;
+mod selfupdate;
 
 use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
@@ -111,6 +112,7 @@ fn app_icon() -> egui::IconData {
 
 fn main() -> eframe::Result<()> {
     launch::load_data_dir();
+    selfupdate::cleanup();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
@@ -314,6 +316,11 @@ struct NebulaApp {
     mod_rx: Option<Receiver<Result<Vec<modrinth::ProjectHit>>>>,
     update_rx: Option<Receiver<Updates>>,
 
+    upd: selfupdate::State,
+    upd_rx: Option<Receiver<selfupdate::Event>>,
+    upd_started: bool,
+    upd_manual: bool,
+
 }
 
 /// Result of a mod update check: (file name, newer version).
@@ -504,6 +511,10 @@ impl NebulaApp {
             ver_rx: None,
             mod_rx: None,
             update_rx: None,
+            upd: selfupdate::State::Idle,
+            upd_rx: None,
+            upd_started: false,
+            upd_manual: false,
         }
     }
 
@@ -628,6 +639,11 @@ impl eframe::App for NebulaApp {
         }
 
         self.poll_receivers(ctx);
+        if !self.upd_started {
+            self.upd_started = true;
+            self.check_update(ctx, false);
+        }
+        self.poll_selfupdate();
 
         if let Some(path) = ctx.input(|input| {
             input

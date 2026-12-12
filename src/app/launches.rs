@@ -127,6 +127,10 @@ impl NebulaApp {
                     ));
                     let child = launch::launch(&plan)?;
                     *child_slot.lock().unwrap() = Some(child);
+                    playtime::track(plan.game_dir.clone(), child_slot.clone(), {
+                        let ctx = ctx.clone();
+                        move || ctx.request_repaint()
+                    });
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Launched.".to_string()))));
                 } else {
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Install complete.".to_string()))));
@@ -260,6 +264,10 @@ impl NebulaApp {
                 ));
                 let child = launch::launch(&plan)?;
                 *child_slot.lock().unwrap() = Some(child);
+                playtime::track(plan.game_dir.clone(), child_slot.clone(), {
+                    let ctx = ctx.clone();
+                    move || ctx.request_repaint()
+                });
                 let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Launched.".to_string()))));
                 Ok(())
             })();

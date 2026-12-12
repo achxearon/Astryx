@@ -14,6 +14,7 @@ mod modicons;
 mod modpack;
 mod modrinth;
 mod mojang;
+mod playtime;
 mod presence;
 mod selfupdate;
 
@@ -677,6 +678,9 @@ impl eframe::App for NebulaApp {
         }
 
         self.poll_receivers(ctx);
+        if playtime::take_dirty() {
+            self.instances = scan_instances();
+        }
         if !self.upd_started {
             self.upd_started = true;
             self.check_update(ctx, false);
@@ -847,6 +851,7 @@ mod tests {
             version_url: String::new(),
             java_path: None,
             memory_mb: None,
+            playtime_secs: 0,
         }
     }
 

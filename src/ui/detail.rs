@@ -62,10 +62,15 @@ impl NebulaApp {
                 ui.label(RichText::new(&inst.name).size(28.0).strong());
                 ui.label(
                     RichText::new(format!(
-                        "{} · {} · {} mods",
+                        "{} · {} · {} mods{}",
                         loader,
                         inst.mc_version,
-                        self.installed_mods.len()
+                        self.installed_mods.len(),
+                        if inst.playtime_secs > 0 {
+                            format!(" · {} played", playtime::format_duration(inst.playtime_secs))
+                        } else {
+                            String::new()
+                        }
                     ))
                     .color(MUTED)
                     .size(14.0),

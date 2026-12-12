@@ -1,15 +1,21 @@
 //! Discord Rich Presence over Discord's local IPC socket (no extra crates).
 //! A background thread tracks running games, so it works while the UI is idle.
+//! When the launcher closes, a detached copy of this executable keeps the
+//! activity alive until the game exits (`--presence-watch`).
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::process::Child;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "1581237058545127557";
 const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Nebula/main/assets/icon.png";
 const TICK: Duration = Duration::from_secs(3);
+/// The helper re-sends its activity this often, so it survives a Discord restart.
+const REFRESH: Duration = Duration::from_secs(15);
+const WATCH_FLAG: &str = "--presence-watch";
 
 #[cfg(unix)]
 type Pipe = std::os::unix::net::UnixStream;
@@ -26,6 +32,8 @@ struct Game {
 #[derive(Default)]
 struct State {
     enabled: bool,
+    /// Keep the activity alive after the launcher closes.
+    keep: bool,
     /// Instance open in the launcher, as "name · version".
     viewing: Option<String>,
     games: Vec<Game>,
@@ -42,9 +50,10 @@ impl Presence {
         Self(state)
     }
 
-    pub fn update(&self, enabled: bool, viewing: Option<String>) {
+    pub fn update(&self, enabled: bool, keep: bool, viewing: Option<String>) {
         if let Ok(mut s) = self.0.lock() {
             s.enabled = enabled;
+            s.keep = keep;
             s.viewing = viewing;
         }
     }
@@ -57,6 +66,34 @@ impl Presence {
             s.games.push(Game { name, version, started, child });
         }
     }
+
+    /// Called when the launcher exits: a detached helper takes over the activity
+    /// of the newest running game.
+    pub fn hand_off(&self) {
+        let Ok(mut s) = self.0.lock() else { return };
+        activity(&mut s);
+        if !(s.enabled && s.keep) {
+            return;
+        }
+        let Some(g) = s.games.last() else { return };
+        let pid = g.child.lock().ok().and_then(|c| c.as_ref().map(Child::id));
+        if let Some(pid) = pid {
+            spawn_helper(pid, g.started, &g.version, &g.name);
+        }
+    }
+}
+
+fn assets() -> Value {
+    json!({ "large_image": ICON_URL, "large_text": "Nebula" })
+}
+
+fn playing(name: &str, version: &str, started: u64) -> Value {
+    json!({
+        "details": format!("Playing {name}"),
+        "state": format!("Minecraft {version}"),
+        "timestamps": { "start": started },
+        "assets": assets(),
+    })
 }
 
 /// The newest running game wins; otherwise the launcher itself is shown.
@@ -69,14 +106,9 @@ fn activity(state: &mut State) -> Value {
     if !state.enabled {
         return Value::Null;
     }
-    let assets = json!({ "large_image": ICON_URL, "large_text": "Nebula" });
+    let assets = assets();
     match (state.games.last(), &state.viewing) {
-        (Some(g), _) => json!({
-            "details": format!("Playing {}", g.name),
-            "state": format!("Minecraft {}", g.version),
-            "timestamps": { "start": g.started },
-            "assets": assets,
-        }),
+        (Some(g), _) => playing(&g.name, &g.version, g.started),
         (None, Some(v)) => json!({ "details": "Browsing Nebula", "state": v, "assets": assets }),
         (None, None) => json!({ "details": "Browsing Nebula", "assets": assets }),
     }
@@ -87,7 +119,16 @@ fn run(state: &Mutex<State>) {
     let mut sent = Value::Null;
     let mut nonce = 0u64;
     loop {
-        let Ok(wanted) = state.lock().map(|mut s| activity(&mut s)) else {
+        // While a helper holds a game's activity, the launcher stays quiet.
+        let held = helper_running();
+        let Ok(wanted) = state.lock().map(|mut s| {
+            let a = activity(&mut s);
+            if held && s.games.is_empty() {
+                Value::Null
+            } else {
+                a
+            }
+        }) else {
             return;
         };
         if pipe.is_none() && !wanted.is_null() {
@@ -97,13 +138,7 @@ fn run(state: &Mutex<State>) {
         if let Some(p) = pipe.as_mut() {
             // Re-sent only on change; a dead pipe is noticed on the next change.
             if wanted != sent {
-                nonce += 1;
-                let msg = json!({
-                    "cmd": "SET_ACTIVITY",
-                    "args": { "pid": std::process::id(), "activity": wanted },
-                    "nonce": nonce.to_string(),
-                });
-                match exchange(p, 1, &msg) {
+                match set_activity(p, &wanted, &mut nonce) {
                     Ok(()) => sent = wanted,
                     Err(_) => pipe = None,
                 }
@@ -111,6 +146,16 @@ fn run(state: &Mutex<State>) {
         }
         std::thread::sleep(TICK);
     }
+}
+
+fn set_activity<P: Read + Write>(pipe: &mut P, activity: &Value, nonce: &mut u64) -> std::io::Result<()> {
+    *nonce += 1;
+    let msg = json!({
+        "cmd": "SET_ACTIVITY",
+        "args": { "pid": std::process::id(), "activity": activity },
+        "nonce": nonce.to_string(),
+    });
+    exchange(pipe, 1, &msg)
 }
 
 /// Writes one frame (opcode, length, JSON) and consumes Discord's reply.
@@ -169,10 +214,156 @@ fn connect() -> Option<Pipe> {
     })
 }
 
-#[cfg(all(test, unix))]
+// ----- Detached helper ---------------------------------------------------
+
+/// Runs the headless watcher when started with `--presence-watch`.
+/// Arguments: game pid, start time, Minecraft version, instance name.
+/// Returns true when the process was a helper and should exit.
+pub fn run_helper() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) != Some(WATCH_FLAG) {
+        return false;
+    }
+    if let (Some(pid), Some(started), Some(version), Some(name)) = (
+        args.get(2).and_then(|a| a.parse::<u32>().ok()),
+        args.get(3).and_then(|a| a.parse::<u64>().ok()),
+        args.get(4),
+        args.get(5),
+    ) {
+        watch(pid, started, version, name);
+    }
+    true
+}
+
+fn helper_file() -> Option<PathBuf> {
+    crate::launch::data_dir().ok().map(|d| d.join("presence-helper.pid"))
+}
+
+fn read_helper_pid() -> Option<u32> {
+    std::fs::read_to_string(helper_file()?).ok()?.trim().parse().ok()
+}
+
+fn helper_running() -> bool {
+    read_helper_pid().is_some_and(|pid| pid != std::process::id() && process_alive(pid))
+}
+
+fn watch(game: u32, started: u64, version: &str, name: &str) {
+    let me = std::process::id();
+    if let Some(f) = helper_file() {
+        let _ = std::fs::write(f, me.to_string());
+    }
+    let wanted = playing(name, version, started);
+    let mut pipe: Option<Pipe> = None;
+    let mut sent_at: Option<Instant> = None;
+    let mut nonce = 0u64;
+    // A newer helper takes over by writing its own pid to the file.
+    while process_alive(game) && read_helper_pid() == Some(me) {
+        if pipe.is_none() {
+            pipe = connect();
+            sent_at = None;
+        }
+        if let Some(p) = pipe.as_mut() {
+            if sent_at.is_none_or(|t| t.elapsed() >= REFRESH) {
+                match set_activity(p, &wanted, &mut nonce) {
+                    Ok(()) => sent_at = Some(Instant::now()),
+                    Err(_) => pipe = None,
+                }
+            }
+        }
+        std::thread::sleep(TICK);
+    }
+    if read_helper_pid() == Some(me) {
+        if let Some(p) = pipe.as_mut() {
+            let _ = set_activity(p, &Value::Null, &mut nonce);
+        }
+        if let Some(f) = helper_file() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+fn spawn_helper(game: u32, started: u64, version: &str, name: &str) {
+    // The AppImage path, not current_exe(): that one points into a temporary mount.
+    let exe = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok());
+    let Some(exe) = exe else { return };
+    let mut cmd = Command::new(exe);
+    cmd.arg(WATCH_FLAG)
+        .arg(game.to_string())
+        .arg(started.to_string())
+        .arg(version)
+        .arg(name)
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove("ARGV0")
+        .env_remove("OWD")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        cmd.creation_flags(0x0000_0008 | 0x0000_0200);
+    }
+    let _ = cmd.spawn();
+}
+
+#[cfg(target_os = "linux")]
+fn process_alive(pid: u32) -> bool {
+    // A zombie has exited but is not reaped yet.
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_alive(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_TIMEOUT: u32 = 0x0000_0102;
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let alive = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+        CloseHandle(handle);
+        alive
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn detects_running_process() {
+        assert!(process_alive(std::process::id()));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn frames_are_length_prefixed() {
         let (mut a, mut b) = Pipe::pair().unwrap();

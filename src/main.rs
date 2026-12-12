@@ -121,8 +121,8 @@ fn setup_style(ctx: &egui::Context) {
     visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
     visuals.hyperlink_color = ACCENT;
     // No sharp corners anywhere.
-    visuals.window_rounding = Rounding::same(24.0);
-    visuals.menu_rounding = Rounding::same(18.0);
+    visuals.window_rounding = Rounding::ZERO;
+    visuals.menu_rounding = Rounding::ZERO;
     visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
     visuals.window_shadow = egui::epaint::Shadow {
         offset: Vec2::new(0.0, 12.0),
@@ -136,23 +136,23 @@ fn setup_style(ctx: &egui::Context) {
     visuals.widgets.noninteractive.weak_bg_fill = CARD;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.widgets.noninteractive.rounding = Rounding::same(18.0);
+    visuals.widgets.noninteractive.rounding = Rounding::ZERO;
     visuals.widgets.inactive.bg_fill = CARD_HI;
     visuals.widgets.inactive.weak_bg_fill = CARD_HI;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.widgets.inactive.rounding = Rounding::same(18.0);
+    visuals.widgets.inactive.rounding = Rounding::ZERO;
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(38, 38, 43);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(38, 38, 43);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_DIM);
-    visuals.widgets.hovered.rounding = Rounding::same(18.0);
+    visuals.widgets.hovered.rounding = Rounding::ZERO;
     visuals.widgets.active.bg_fill = ACCENT_DIM;
     visuals.widgets.active.weak_bg_fill = ACCENT_DIM;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.active.rounding = Rounding::same(18.0);
+    visuals.widgets.active.rounding = Rounding::ZERO;
     visuals.widgets.open.bg_fill = Color32::from_rgb(32, 32, 36);
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.widgets.open.rounding = Rounding::same(18.0);
+    visuals.widgets.open.rounding = Rounding::ZERO;
 
     style.visuals = visuals;
     style.spacing.item_spacing = Vec2::new(12.0, 10.0);
@@ -193,7 +193,7 @@ fn primary_button(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).color(Color32::WHITE).strong())
         .fill(ACCENT_DIM)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(17.0))
+        .rounding(Rounding::ZERO)
         .min_size(Vec2::new(0.0, 34.0))
 }
 
@@ -201,7 +201,7 @@ fn ghost_button(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).color(TEXT).strong())
         .fill(CARD_HI)
         .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 53)))
-        .rounding(Rounding::same(17.0))
+        .rounding(Rounding::ZERO)
         .min_size(Vec2::new(0.0, 34.0))
 }
 
@@ -1197,7 +1197,7 @@ impl NebulaApp {
                     egui::Frame::none()
                         .fill(CARD)
                         .stroke(Stroke::new(1.0_f32, BORDER))
-                        .rounding(Rounding::same(18.0))
+                        .rounding(Rounding::ZERO)
                         .inner_margin(egui::Margin::symmetric(12.0, 10.0))
                         .show(ui, |ui| {
                             if let Some(tex) = &art_tex {
@@ -1205,8 +1205,8 @@ impl NebulaApp {
                                     Vec2::new(ui.available_width(), 40.0),
                                     Sense::hover(),
                                 );
-                                art::paint_cover(ui, tex, banner, 12.0);
-                                ui::scrim(ui, banner, 12.0, 30);
+                                art::paint_cover(ui, tex, banner);
+                                ui::scrim(ui, banner, 30);
                                 ui.add_space(6.0);
                             }
                             ui.horizontal(|ui| {
@@ -1245,7 +1245,7 @@ impl NebulaApp {
                                                 egui::Button::new(RichText::new("Cancel").color(Color32::WHITE))
                                                     .fill(Color32::from_rgb(90, 60, 60))
                                                     .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
-                                                    .rounding(Rounding::same(8.0))
+                                                    .rounding(Rounding::ZERO)
                                                     .min_size(Vec2::new(64.0, 28.0)),
                                             )
                                             .clicked()
@@ -1263,7 +1263,7 @@ impl NebulaApp {
                             let rect = ui.available_rect_before_wrap();
                             ui.painter().rect_filled(
                                 rect,
-                                Rounding::same(4.0),
+                                Rounding::ZERO,
                                 Color32::from_rgb(36, 36, 41),
                             );
                             let frac = if progress_text.contains("complete")
@@ -1283,7 +1283,7 @@ impl NebulaApp {
                                         rect.bottom(),
                                     ),
                                 );
-                                ui.painter().rect_filled(fill, Rounding::same(4.0), ACCENT_DIM);
+                                ui.painter().rect_filled(fill, Rounding::ZERO, ACCENT_DIM);
                             }
                         });
                     ui.add_space(8.0);
@@ -1457,7 +1457,7 @@ impl eframe::App for NebulaApp {
                                 egui::Button::new(RichText::new("Delete").color(Color32::WHITE))
                                     .fill(Color32::from_rgb(190, 60, 60))
                                     .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 50, 50)))
-                                    .rounding(Rounding::same(9.0))
+                                    .rounding(Rounding::ZERO)
                                     .min_size(Vec2::new(80.0, 34.0)),
                             )
                             .clicked()

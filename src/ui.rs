@@ -11,7 +11,7 @@ fn card_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(CARD)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .rounding(Rounding::same(20.0))
+        .rounding(Rounding::ZERO)
         .shadow(egui::epaint::Shadow {
             offset: Vec2::new(0.0, 8.0),
             blur: 24.0,
@@ -20,13 +20,13 @@ fn card_frame() -> egui::Frame {
         })
 }
 
-pub(super) fn scrim(ui: &egui::Ui, rect: Rect, radius: f32, base: u8) {
-    ui.painter().rect_filled(rect, Rounding::same(radius), Color32::from_black_alpha(base));
+pub(super) fn scrim(ui: &egui::Ui, rect: Rect, base: u8) {
+    ui.painter().rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha(base));
     let n = 12;
     for i in 0..n {
         let w = rect.width() * (0.85 * (1.0 - i as f32 / n as f32));
         let r = Rect::from_min_size(rect.min, Vec2::new(w, rect.height()));
-        ui.painter().rect_filled(r, Rounding::same(radius), Color32::from_black_alpha(17));
+        ui.painter().rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(17));
     }
 }
 
@@ -79,7 +79,7 @@ fn pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
         egui::Button::new(text)
             .fill(if selected { CARD_HI } else { Color32::TRANSPARENT })
             .stroke(Stroke::NONE)
-            .rounding(Rounding::same(14.0))
+            .rounding(Rounding::ZERO)
             .min_size(Vec2::new(0.0, 34.0)),
     )
 }
@@ -88,9 +88,9 @@ fn nav_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click());
     if selected {
-        ui.painter().rect_filled(rect, Rounding::same(14.0), CARD_HI);
+        ui.painter().rect_filled(rect, Rounding::ZERO, CARD_HI);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, Rounding::same(14.0), CARD);
+        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
     }
     let color = if selected {
         TEXT
@@ -120,7 +120,7 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     }
     let t = ui.ctx().animate_bool(response.id, *on);
     let track = lerp_color(Color32::from_rgb(54, 54, 60), ACCENT_DIM, t);
-    ui.painter().rect_filled(rect, Rounding::same(11.0), track);
+    ui.painter().rect_filled(rect, Rounding::ZERO, track);
     let x = rect.left() + 11.0 + t * (rect.width() - 22.0);
     let knob = lerp_color(Color32::from_rgb(168, 168, 176), Color32::WHITE, t);
     ui.painter()
@@ -155,12 +155,12 @@ fn memory_bar(ui: &mut egui::Ui, value: &mut u32, interactive: bool) -> bool {
     let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 6.0));
     let frac = ((*value as f32 - MEM_MIN as f32) / (MEM_MAX - MEM_MIN) as f32).clamp(0.03, 1.0);
     ui.painter()
-        .rect_filled(track, Rounding::same(3.0), Color32::from_rgb(36, 36, 41));
+        .rect_filled(track, Rounding::ZERO, Color32::from_rgb(36, 36, 41));
     let fill = Rect::from_min_max(
         track.min,
         egui::pos2(track.left() + track.width() * frac, track.bottom()),
     );
-    ui.painter().rect_filled(fill, Rounding::same(3.0), ACCENT_DIM);
+    ui.painter().rect_filled(fill, Rounding::ZERO, ACCENT_DIM);
     if interactive {
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
@@ -357,7 +357,7 @@ impl NebulaApp {
         }
     }
 
-    fn paint_topo(&self, ui: &egui::Ui, rect: Rect, radius: f32) {
+    fn paint_topo(&self, ui: &egui::Ui, rect: Rect) {
         match &self.topo {
             Some(tex) => {
                 let size = tex.size_vec2();
@@ -378,12 +378,12 @@ impl NebulaApp {
                 };
                 egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
                     .uv(uv)
-                    .rounding(Rounding::same(radius))
+                    .rounding(Rounding::ZERO)
                     .paint_at(ui, rect);
             }
             None => {
                 ui.painter()
-                    .rect_filled(rect, Rounding::same(radius), CARD);
+                    .rect_filled(rect, Rounding::ZERO, CARD);
             }
         }
     }
@@ -452,7 +452,7 @@ impl NebulaApp {
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
                     if response.hovered() {
-                        ui.painter().rect_filled(rect, Rounding::same(14.0), CARD);
+                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
                     }
                     let center = egui::pos2(rect.left() + 24.0, rect.center().y);
                     ui.painter()
@@ -501,16 +501,16 @@ impl NebulaApp {
         let last = self.last_played_instance();
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 270.0), Sense::hover());
-        self.paint_topo(ui, rect, 14.0);
+        self.paint_topo(ui, rect);
         let art_ver = last.as_ref().map(|i| i.mc_version.clone()).unwrap_or_default();
         self.art.request(&art_ver, ctx);
         if let Some(tex) = self.art.get(&art_ver) {
-            crate::art::paint_cover(ui, tex, rect, 14.0);
-            ui.painter().rect_filled(rect, Rounding::same(26.0), Color32::from_black_alpha(140));
+            crate::art::paint_cover(ui, tex, rect);
+            ui.painter().rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha(140));
         }
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(26.0),
+            Rounding::ZERO,
             Stroke::new(1.0_f32, Color32::from_rgb(52, 48, 70)),
         );
 
@@ -616,15 +616,15 @@ impl NebulaApp {
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::new(card_w, 74.0), Sense::click());
                     let fill = if response.hovered() { CARD_HI } else { CARD };
-                    ui.painter().rect_filled(rect, Rounding::same(20.0), fill);
+                    ui.painter().rect_filled(rect, Rounding::ZERO, fill);
                     self.art.request(&inst.mc_version, ctx);
                     if let Some(tex) = self.art.get(&inst.mc_version) {
-                        crate::art::paint_cover(ui, tex, rect, 12.0);
-                        scrim(ui, rect, 20.0, if response.hovered() { 5 } else { 30 });
+                        crate::art::paint_cover(ui, tex, rect);
+                        scrim(ui, rect, if response.hovered() { 5 } else { 30 });
                     }
                     ui.painter().rect_stroke(
                         rect,
-                        Rounding::same(20.0),
+                        Rounding::ZERO,
                         Stroke::new(1.0_f32, BORDER),
                     );
                     ui.painter().text(
@@ -729,16 +729,16 @@ impl NebulaApp {
                     blur: 18.0,
                     spread: 0.0,
                     color: Color32::from_black_alpha(70),
-                }.as_shape(rect, Rounding::same(20.0)));
-                ui.painter().rect_filled(rect, Rounding::same(20.0), fill);
+                }.as_shape(rect, Rounding::ZERO));
+                ui.painter().rect_filled(rect, Rounding::ZERO, fill);
                 self.art.request(&inst.mc_version, ctx);
                 if let Some(tex) = self.art.get(&inst.mc_version) {
-                    crate::art::paint_cover(ui, tex, rect, 12.0);
+                    crate::art::paint_cover(ui, tex, rect);
                     let a = if card.hovered() { 5 } else { 30 };
-                    scrim(ui, rect, 20.0, a);
+                    scrim(ui, rect, a);
                 }
                 ui.painter()
-                    .rect_stroke(rect, Rounding::same(20.0), Stroke::new(1.0_f32, BORDER));
+                    .rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
                 ui.painter().text(
                     egui::pos2(rect.left() + 20.0, rect.top() + 26.0),
                     Align2::LEFT_CENTER,
@@ -765,10 +765,10 @@ impl NebulaApp {
                     CARD_HI
                 };
                 ui.painter()
-                    .rect_filled(button_rect, Rounding::same(17.0), button_fill);
+                    .rect_filled(button_rect, Rounding::ZERO, button_fill);
                 ui.painter().rect_stroke(
                     button_rect,
-                    Rounding::same(17.0),
+                    Rounding::ZERO,
                     Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 53)),
                 );
                 ui.painter().text(
@@ -796,10 +796,10 @@ impl NebulaApp {
                 } else {
                     Color32::from_rgba_unmultiplied(190, 60, 60, 20)
                 };
-                ui.painter().rect_filled(del_rect, Rounding::same(10.0), del_fill);
+                ui.painter().rect_filled(del_rect, Rounding::ZERO, del_fill);
                 ui.painter().rect_stroke(
                     del_rect,
-                    Rounding::same(10.0),
+                    Rounding::ZERO,
                     Stroke::new(1.0_f32, Color32::from_rgb(190, 60, 60)),
                 );
                 ui.painter().text(
@@ -985,12 +985,12 @@ impl NebulaApp {
                                     t.id(),
                                     t.size_vec2(),
                                 ))
-                                .rounding(Rounding::same(10.0))
+                                .rounding(Rounding::ZERO)
                                 .paint_at(ui, icon_rect),
                                 None => {
                                     ui.painter().rect_filled(
                                         icon_rect,
-                                        Rounding::same(10.0),
+                                        Rounding::ZERO,
                                         Color32::from_rgb(34, 30, 52),
                                     );
                                     ui.painter().text(
@@ -1109,11 +1109,11 @@ impl NebulaApp {
                                 let selected = self.selected_version == Some(i);
                                 if selected {
                                     ui.painter()
-                                        .rect_filled(rect, Rounding::same(8.0), CARD_HI);
+                                        .rect_filled(rect, Rounding::ZERO, CARD_HI);
                                 } else if response.hovered() {
                                     ui.painter().rect_filled(
                                         rect,
-                                        Rounding::same(8.0),
+                                        Rounding::ZERO,
                                         Color32::from_rgb(24, 24, 26),
                                     );
                                 }
@@ -1125,7 +1125,7 @@ impl NebulaApp {
                                 let painter = ui.painter();
                                 painter.rect_filled(
                                     block,
-                                    Rounding::same(2.0),
+                                    Rounding::ZERO,
                                     Color32::from_rgb(106, 160, 64),
                                 ); // grass top
                                 painter.rect_filled(
@@ -1133,12 +1133,12 @@ impl NebulaApp {
                                         egui::pos2(block.left(), block.center().y),
                                         egui::pos2(block.right(), block.bottom()),
                                     ),
-                                    Rounding::same(2.0),
+                                    Rounding::ZERO,
                                     Color32::from_rgb(139, 119, 101),
                                 ); // dirt
                                 painter.rect_stroke(
                                     block,
-                                    Rounding::same(2.0),
+                                    Rounding::ZERO,
                                     Stroke::new(1.0_f32, Color32::from_rgb(60, 80, 40)),
                                 );
                                 ui.painter().text(
@@ -1280,10 +1280,10 @@ impl NebulaApp {
                 Vec2::new(ui.available_width(), 120.0),
                 Sense::hover(),
             );
-            crate::art::paint_cover(ui, tex, banner, 12.0);
-            scrim(ui, banner, 20.0, 30);
+            crate::art::paint_cover(ui, tex, banner);
+            scrim(ui, banner, 30);
             ui.painter()
-                .rect_stroke(banner, Rounding::same(20.0), Stroke::new(1.0_f32, BORDER));
+                .rect_stroke(banner, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
             ui.add_space(14.0);
         }
 
@@ -1553,7 +1553,7 @@ impl NebulaApp {
                                 egui::Button::new(RichText::new("Delete instance").color(Color32::from_rgb(240, 120, 120)))
                                     .fill(Color32::from_rgba_unmultiplied(240, 120, 120, 25))
                                     .stroke(Stroke::new(1.0_f32, Color32::from_rgb(240, 120, 120)))
-                                    .rounding(Rounding::same(17.0))
+                                    .rounding(Rounding::ZERO)
                                     .min_size(Vec2::new(0.0, 34.0)),
                             )
                             .clicked()
@@ -1666,14 +1666,14 @@ impl NebulaApp {
                     blur: 16.0,
                     spread: 0.0,
                     color: Color32::from_black_alpha(60),
-                }.as_shape(rect, Rounding::same(18.0)));
+                }.as_shape(rect, Rounding::ZERO));
                 ui.painter().rect_filled(
                     rect,
-                    Rounding::same(18.0),
+                    Rounding::ZERO,
                     if hovered { CARD_HI } else { CARD },
                 );
                 ui.painter()
-                    .rect_stroke(rect, Rounding::same(18.0), Stroke::new(1.0_f32, BORDER));
+                    .rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
 
                 // Icon
                 let icon_rect = Rect::from_min_size(
@@ -1684,16 +1684,16 @@ impl NebulaApp {
                     Some(t) => {
                         let tint = if enabled { Color32::WHITE } else { Color32::from_white_alpha(90) };
                         egui::Image::new(egui::load::SizedTexture::new(t.id(), t.size_vec2()))
-                            .rounding(Rounding::same(12.0))
+                            .rounding(Rounding::ZERO)
                             .tint(tint)
                             .paint_at(ui, icon_rect);
                     }
                     None => {
                         ui.painter()
-                            .rect_filled(icon_rect, Rounding::same(12.0), Color32::from_rgb(34, 30, 52));
+                            .rect_filled(icon_rect, Rounding::ZERO, Color32::from_rgb(34, 30, 52));
                         ui.painter().rect_stroke(
                             icon_rect,
-                            Rounding::same(12.0),
+                            Rounding::ZERO,
                             Stroke::new(1.0_f32, BORDER),
                         );
                         let letter = title

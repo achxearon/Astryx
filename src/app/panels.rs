@@ -1,0 +1,242 @@
+use crate::*;
+
+/// id, name, done, cancelled, error, progress, Minecraft version.
+type LaunchRow = (u64, String, bool, bool, Option<String>, String, String);
+
+impl NebulaApp {
+    pub(crate) fn bottom_bar(&mut self, ctx: &egui::Context) {
+        if self.status.is_empty() && !self.is_any_launch_active() {
+            return;
+        }
+        egui::TopBottomPanel::bottom("statusbar")
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(28.0, 6.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if self.is_any_launch_active() {
+                        ui.spinner();
+                    }
+                    ui.label(RichText::new(&self.status).color(MUTED).size(11.0));
+                });
+            });
+    }
+
+    /// Right-side panel showing all in-flight installs/launches with per-task
+    /// progress, logs, and individual cancel buttons.
+    pub(crate) fn launch_panel(&mut self, ctx: &egui::Context) {
+        if self.active_launches.is_empty() {
+            return;
+        }
+        // Snapshot launch data for rendering; actions are applied after egui
+        // returns so we don't borrow self mutably while iterating.
+        let rows: Vec<LaunchRow> = self
+            .active_launches
+            .iter()
+            .map(|l| {
+                let kind_label = match l.kind {
+                    LaunchKind::Install => "Installing",
+                    LaunchKind::Launch => "Launching",
+                };
+                let progress_text = format!("{kind_label} · {}", l.progress);
+                (
+                    l.id,
+                    l.name.clone(),
+                    l.done,
+                    l.cancelled,
+                    l.failed.clone(),
+                    progress_text,
+                    l.mc_version.clone(),
+                )
+            })
+            .collect();
+
+        let mut cancel_ids: Vec<u64> = Vec::new();
+        let mut dismiss_ids: Vec<u64> = Vec::new();
+
+        egui::SidePanel::right("launch_panel")
+            .default_width(340.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(10.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                ui.label(RichText::new("Active launches").size(13.0).strong());
+                ui.add_space(8.0);
+
+                for (id, name, done, cancelled, failed, progress_text, mc_version) in &rows {
+                    if !mc_version.is_empty() {
+                        self.art.request(mc_version, ctx);
+                    }
+                    let art_tex = self.art.get(mc_version).cloned();
+                    egui::Frame::none()
+                        .fill(CARD)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .rounding(Rounding::ZERO)
+                        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+                        .show(ui, |ui| {
+                            if let Some(tex) = &art_tex {
+                                let (banner, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 40.0),
+                                    Sense::hover(),
+                                );
+                                art::paint_cover(ui, tex, banner);
+                                ui::scrim(ui, banner, 30);
+                                ui.add_space(6.0);
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(name).size(13.0).strong());
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if *done {
+                                        if failed.is_some() {
+                                            ui.label(
+                                                RichText::new("FAILED")
+                                                    .color(Color32::from_rgb(240, 120, 120))
+                                                    .size(10.0)
+                                                    .strong(),
+                                            );
+                                        } else if *cancelled {
+                                            ui.label(
+                                                RichText::new("Cancelled")
+                                                    .color(MUTED)
+                                                    .size(10.0),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                RichText::new("Done")
+                                                    .color(Color32::from_rgb(104, 217, 150))
+                                                    .size(10.0),
+                                            );
+                                        }
+                                        if ui
+                                            .add(ghost_button("Dismiss").small())
+                                            .clicked()
+                                        {
+                                            dismiss_ids.push(*id);
+                                        }
+                                    } else if ui
+                                        .add(
+                                            egui::Button::new(RichText::new("Cancel").color(Color32::WHITE))
+                                                .fill(Color32::from_rgb(90, 60, 60))
+                                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
+                                                .rounding(Rounding::ZERO)
+                                                .min_size(Vec2::new(64.0, 28.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        cancel_ids.push(*id);
+                                    }
+                                });
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(progress_text).color(MUTED).size(11.0),
+                            );
+                            // Simple progress bar from the status text (no % available).
+                            let rect = ui.available_rect_before_wrap();
+                            ui.painter().rect_filled(
+                                rect,
+                                Rounding::ZERO,
+                                Color32::from_rgb(36, 36, 41),
+                            );
+                            let frac = if progress_text.contains("complete")
+                                || progress_text.contains("Launched")
+                                || progress_text.contains("Cancelled")
+                                || progress_text.contains("Error")
+                            {
+                                1.0
+                            } else {
+                                0.5
+                            };
+                            if frac > 0.0 {
+                                let fill = Rect::from_min_max(
+                                    rect.min,
+                                    egui::pos2(
+                                        rect.left() + rect.width() * frac,
+                                        rect.bottom(),
+                                    ),
+                                );
+                                ui.painter().rect_filled(fill, Rounding::ZERO, accent_dim());
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+            });
+
+        for id in cancel_ids {
+            self.cancel_launch(id);
+        }
+        for id in dismiss_ids {
+            self.active_launches.retain(|l| l.id != id);
+        }
+        if self.active_launches.is_empty() {
+            self.launch_rx = None;
+        }
+    }
+
+    pub(crate) fn import_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.import_open;
+        let mut browse = false;
+        let mut start = false;
+
+        egui::Window::new("Import modpack")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_min_width(440.0);
+                ui.label(
+                    RichText::new("Modrinth .mrpack file or URL")
+                        .color(MUTED)
+                        .size(11.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.import_path)
+                        .hint_text("/path/to/pack.mrpack")
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Browse...").clicked() {
+                        browse = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            !self.is_any_launch_active() && !self.import_path.trim().is_empty(),
+                            egui::Button::new(RichText::new("Import").color(Color32::WHITE))
+                                .fill(accent()),
+                        )
+                        .clicked()
+                    {
+                        start = true;
+                    }
+                    if self.is_any_launch_active() {
+                        ui.spinner();
+                    }
+                });
+                ui.add_space(4.0);
+                ui.small("You can also drag a .mrpack file onto the window.");
+                ui.small(
+                    "CurseForge .zip packs are not supported yet; importing those needs an API key.",
+                );
+            });
+
+        if browse {
+            if let Some(path) = pick_modpack_file() {
+                self.import_path = path;
+            } else {
+                self.status = "No file selected (zenity or kdialog is required to browse).".to_string();
+            }
+        }
+        if start {
+            let source = self.import_path.trim().to_string();
+            self.start_modpack_import(source, ctx.clone());
+        }
+        self.import_open = open;
+    }
+}

@@ -209,9 +209,11 @@ mod tests {
 
     #[test]
     fn custom_accent_gets_darker_shade() {
-        let mut c = Config::default();
-        c.accent = "Custom".into();
-        c.accent_custom = [200, 100, 50];
+        let c = Config {
+            accent: "Custom".into(),
+            accent_custom: [200, 100, 50],
+            ..Config::default()
+        };
         let (a, d) = c.accent_colors();
         assert_eq!(a, [200, 100, 50]);
         assert_eq!(d, [140, 70, 35]);

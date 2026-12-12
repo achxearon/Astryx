@@ -1,0 +1,143 @@
+use crate::*;
+
+impl NebulaApp {
+    pub(crate) fn start_mod_search(&mut self, ctx: egui::Context) {
+        let Some((_, version, loader)) = self.mods_target() else {
+            return;
+        };
+        let query = self.mod_query.trim().to_string();
+        if self.mod_searching {
+            return;
+        }
+        let use_cf = self.mod_curseforge;
+        let cf_key = self.config.cf_key();
+        if use_cf && cf_key.trim().is_empty() {
+            self.status = "Add your CurseForge API key in Settings first.".to_string();
+            return;
+        }
+        self.mod_searching = true;
+        self.status = "Searching mods...".to_string();
+        let (tx, rx) = mpsc::channel();
+        self.mod_rx = Some(rx);
+        thread::spawn(move || {
+            let res = if use_cf {
+                curseforge::search(&cf_key, &query, &version, &loader, 20)
+            } else {
+                modrinth::search(&query, &version, &loader, 20)
+            };
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn start_mod_install(&mut self, project_id: String, title: String, ctx: egui::Context) {
+        let Some((instance, version, loader)) = self.mods_target() else {
+            return;
+        };
+        if loader == "Vanilla" {
+            self.status = "Choose Fabric, Quilt, NeoForge or Forge to install mods.".to_string();
+            return;
+        }
+        let Ok(instance) = launch::instance_dir(&instance) else {
+            return;
+        };
+        let id = self.next_launch_id;
+        self.next_launch_id += 1;
+        self.active_launches.push(ActiveLaunch {
+            id,
+            name: format!("Install {title}"),
+            mc_version: version.clone(),
+            kind: LaunchKind::Install,
+            status: "Installing mod...".to_string(),
+            progress: String::new(),
+            failed: None,
+            cancelled: false,
+            done: false,
+            cancel: Arc::new(AtomicBool::new(false)),
+            child: Arc::new(Mutex::new(None)),
+        });
+        let (tx, rx) = mpsc::channel();
+        self.launch_rx = Some(rx);
+        let progress = self.progress.clone();
+        ctx.request_repaint();
+
+        let launch_id = id;
+        let tx = tx.clone();
+        let cf_key = self.config.cf_key();
+        thread::spawn(move || {
+            let _ = (|| -> Result<()> {
+                let installed = if project_id.starts_with(curseforge::ID_PREFIX) {
+                    curseforge::install_with_dependencies(
+                        &cf_key,
+                        &project_id,
+                        &title,
+                        &version,
+                        &loader,
+                        &instance,
+                        &progress,
+                    )?
+                } else {
+                    modrinth::install_with_dependencies(
+                        &project_id,
+                        &title,
+                        &version,
+                        &loader,
+                        &instance,
+                        &progress,
+                    )?
+                };
+                let names = installed
+                    .iter()
+                    .map(|m| m.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = tx.send((
+                    launch_id,
+                    LaunchEvent::Done(Ok(format!("Mods installed: {names}"))),
+                ));
+                Ok(())
+            })();
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn start_update_check(&mut self, ctx: egui::Context) {
+        let Some((_, version, loader)) = self.mods_target() else {
+            return;
+        };
+        if self.checking_updates {
+            return;
+        }
+        let entries = self.installed_mods.clone();
+        if entries.iter().all(|m| m.project_id.is_empty() || !m.explicit) {
+            self.status = "No Modrinth mods to check.".to_string();
+            return;
+        }
+        self.checking_updates = true;
+        self.status = "Checking mod updates...".to_string();
+        let progress = self.progress.clone();
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        thread::spawn(move || {
+            let res = modrinth::check_updates(&entries, &version, &loader, &progress);
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn remove_mod(&mut self, file: &str) {
+        let Some((instance, _, _)) = self.mods_target() else {
+            return;
+        };
+        let Ok(dir) = launch::instance_dir(&instance) else {
+            return;
+        };
+        match modrinth::remove_mod(&dir, file) {
+            Ok(()) => {
+                self.status = format!("Removed {file}.");
+                self.refresh_mods();
+            }
+            Err(e) => self.status = format!("Could not remove {file}: {e:#}"),
+        }
+    }
+}

@@ -52,13 +52,7 @@ impl NebulaApp {
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_else(|| "?".to_string());
         let label = name.clone().unwrap_or_else(|| "Sign in".to_string());
-        let accounts = self.accounts.clone();
-        let active_uuid = self.session.as_ref().map(|s| s.uuid.clone());
-        let mut go_settings = false;
-        let mut switch_to: Option<String> = None;
-        let mut add_microsoft = false;
-        let mut add_offline = false;
-        let mut remove_active = false;
+        let mut open_accounts = false;
 
         // Reserve only the collapsed width, so expanding never reflows the page.
         egui::SidePanel::left("sidebar")
@@ -183,64 +177,12 @@ impl NebulaApp {
                     fade(MUTED),
                 );
                 if account.clicked() {
-                    go_settings = true;
+                    open_accounts = true;
                 }
-                    account.context_menu(|ui| {
-                        ui.set_min_width(230.0);
-                        if !accounts.is_empty() {
-                            ui.label(RichText::new("Accounts").color(MUTED).size(12.0));
-                            for acc in &accounts {
-                                let active = active_uuid.as_deref() == Some(acc.uuid.as_str());
-                                let kind = if acc.offline { "Offline" } else { "Microsoft" };
-                                if ui
-                                    .selectable_label(active, format!("{}  ·  {}", acc.name, kind))
-                                    .clicked()
-                                {
-                                    switch_to = Some(acc.uuid.clone());
-                                    ui.close_menu();
-                                }
-                            }
-                            ui.separator();
-                        }
-                        if ui.button("Add Microsoft account").clicked() {
-                            add_microsoft = true;
-                            ui.close_menu();
-                        }
-                        if ui.button("Add offline account").clicked() {
-                            add_offline = true;
-                            ui.close_menu();
-                        }
-                        if active_uuid.is_some() {
-                            ui.separator();
-                            if ui
-                                .button(
-                                    RichText::new("Remove current account")
-                                        .color(Color32::from_rgb(240, 120, 120)),
-                                )
-                                .clicked()
-                            {
-                                remove_active = true;
-                                ui.close_menu();
-                            }
-                        }
-                    });
             });
 
-        if let Some(uuid) = switch_to {
-            self.switch_account(&uuid);
-        }
-        if add_microsoft {
-            self.start_sign_in();
-        }
-        if add_offline {
-            self.open_offline_dialog();
-        }
-        if remove_active {
-            self.sign_out();
-        }
-
-        if go_settings {
-            self.page = Page::Settings;
+        if open_accounts {
+            self.accounts_open = !self.accounts_open;
         }
     }
 }

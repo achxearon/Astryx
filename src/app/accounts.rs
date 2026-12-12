@@ -10,21 +10,6 @@ impl NebulaApp {
         self.auth_rx = Some(auth::spawn_login());
     }
 
-    /// Removes the active account; the next saved one (if any) becomes active.
-    pub(crate) fn sign_out(&mut self) {
-        match auth::clear_session() {
-            Ok(()) => {
-                self.session = auth::load_session().ok().flatten();
-                self.accounts = auth::list_accounts();
-                self.status = match &self.session {
-                    Some(s) => format!("Switched to {}.", s.name),
-                    None => "Signed out.".to_string(),
-                };
-            }
-            Err(e) => self.status = format!("Sign-out error: {e:#}"),
-        }
-    }
-
     pub(crate) fn switch_account(&mut self, uuid: &str) {
         match auth::set_active(uuid) {
             Ok(Some(session)) => {
@@ -53,6 +38,17 @@ impl NebulaApp {
                 self.accounts = auth::list_accounts();
             }
             Err(e) => self.offline_err = format!("{e:#}"),
+        }
+    }
+
+    pub(crate) fn remove_account(&mut self, uuid: &str) {
+        match auth::remove_account(uuid) {
+            Ok(()) => {
+                self.session = auth::load_session().ok().flatten();
+                self.accounts = auth::list_accounts();
+                self.status = "Account removed.".to_string();
+            }
+            Err(e) => self.status = format!("Could not remove account: {e:#}"),
         }
     }
 }

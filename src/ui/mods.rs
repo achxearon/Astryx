@@ -1,0 +1,285 @@
+use super::*;
+
+impl NebulaApp {
+    // ----- Browse mods -------------------------------------------------
+
+    pub(crate) fn mods_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        page_title(ui, "Browse mods");
+        ui.add_space(12.0);
+
+        let target = self.mods_target();
+        let mut search = false;
+        ui.horizontal(|ui| {
+            let right = 250.0;
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.mod_query)
+                    .hint_text("Search mods")
+                    .margin(Vec2::new(14.0, 12.0))
+                    .desired_width((ui.available_width() - right).max(160.0)),
+            );
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                search = true;
+            }
+            if pill(ui, "Modrinth", !self.mod_curseforge).clicked() && self.mod_curseforge {
+                self.mod_curseforge = false;
+                self.mod_results.clear();
+            }
+            if pill(ui, "CurseForge", self.mod_curseforge).clicked() && !self.mod_curseforge {
+                self.mod_curseforge = true;
+                self.mod_results.clear();
+            }
+            if self.mod_searching {
+                ui.spinner();
+            }
+        });
+        if search && target.is_some() {
+            self.start_mod_search(ctx.clone());
+        }
+
+        ui.add_space(10.0);
+        let mut choices: Vec<(String, String)> = self
+            .instances
+            .iter()
+            .map(|inst| (inst.dir.clone(), inst.name.clone()))
+            .collect();
+        if let Some((dir, version, _)) = &target {
+            if !choices.iter().any(|(choice, _)| choice == dir) {
+                choices.insert(0, (dir.clone(), version.clone()));
+            }
+        }
+        let mut target_changed = false;
+        ui.horizontal(|ui| {
+            let profile = match &target {
+                Some((dir, version, loader)) => {
+                    let name = choices
+                        .iter()
+                        .find(|(choice, _)| choice == dir)
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_default();
+                    format!("{} · {} · {}", loader, version, name)
+                }
+                None => "Create an instance first".to_string(),
+            };
+            ui.label(RichText::new(profile).color(MUTED).size(13.0));
+            if choices.len() > 1 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("mods-instance")
+                        .selected_text("Change instance")
+                        .show_ui(ui, |ui| {
+                            for (dir, name) in &choices {
+                                let selected = target
+                                    .as_ref()
+                                    .map(|(current, _, _)| current == dir)
+                                    .unwrap_or(false);
+                                if ui.selectable_label(selected, name).clicked() {
+                                    self.mods_instance = Some(dir.clone());
+                                    target_changed = true;
+                                }
+                            }
+                        });
+                });
+            }
+        });
+        if target_changed {
+            self.refresh_mods();
+            self.mod_results.clear();
+        }
+        ui.add_space(12.0);
+
+        let is_vanilla = target
+            .as_ref()
+            .map(|(_, _, loader)| loader == "Vanilla")
+            .unwrap_or(false);
+        if is_vanilla {
+            egui::Frame::none()
+                .fill(CARD)
+                .stroke(Stroke::new(1.0_f32, accent_dim()))
+                .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(
+                            "This instance is Vanilla, so mods can't be installed. Create a Fabric, \
+                             Quilt, NeoForge or Forge instance in New instance, or switch with Change instance.",
+                        )
+                        .color(TEXT)
+                        .size(13.0),
+                    );
+                });
+            ui.add_space(10.0);
+        }
+
+        // Nothing searched yet: load the most popular mods for this instance.
+        if self.mod_query.trim().is_empty() && !self.mod_searching {
+            if let Some((dir, _, loader)) = &target {
+                let key = format!("{dir}|{}|{}", self.mod_curseforge, self.config.cf_key().is_empty());
+                if self.mod_rec_key != key && loader != "Vanilla" {
+                    self.mod_rec_key = key;
+                    if !(self.mod_curseforge && self.config.cf_key().is_empty()) {
+                        self.start_mod_search(ctx.clone());
+                    }
+                }
+            }
+        }
+        if self.mod_results.is_empty() {
+            ui.label(
+                RichText::new(if self.mod_searching {
+                    "Loading mods..."
+                } else if self.mod_curseforge && self.config.cf_key().is_empty() {
+                    "Add your CurseForge API key in Settings to browse CurseForge."
+                } else {
+                    "No mods found."
+                })
+                .color(MUTED)
+                .size(13.0),
+            );
+            return;
+        }
+        ui.label(
+            RichText::new(if self.mod_query.trim().is_empty() {
+                "Recommended"
+            } else {
+                "Results"
+            })
+            .size(18.0)
+            .strong(),
+        );
+        ui.add_space(8.0);
+
+        let can_install = target.is_some() && !is_vanilla && !self.is_any_launch_active();
+        let disabled_reason = if target.is_none() {
+            "Create an instance first."
+        } else if is_vanilla {
+            "Vanilla instances can't load mods. Use a Fabric, Quilt, NeoForge or Forge instance."
+        } else {
+            "Wait for the running game or install to finish."
+        };
+        let mut install: Option<(String, String)> = None;
+        let results = self.mod_results.clone();
+
+        const GAP: f32 = 12.0;
+        const PAD: f32 = 12.0;
+        let min_w = self.config.mod_card_min_width();
+        const BTN: f32 = 22.0;
+        // As many square cards per row as fit; they stretch to fill the width.
+        let avail = ui.available_width() - 12.0;
+        let cols = (((avail + GAP) / (min_w + GAP)).floor() as usize).clamp(1, 8);
+        let side = ((avail - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
+        ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
+
+        for (row_i, row) in results.chunks(cols).enumerate() {
+            ui.horizontal(|ui| {
+                for hit in row {
+                    let installed = self
+                        .installed_mods
+                        .iter()
+                        .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
+                    let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                    if !ui.is_rect_visible(rect) {
+                        continue;
+                    }
+                    let active = can_install && !installed;
+                    let btn_rect = Rect::from_min_size(
+                        egui::pos2(rect.right() - PAD - BTN, rect.top() + PAD),
+                        Vec2::splat(BTN),
+                    );
+                    let btn = ui.interact(
+                        btn_rect,
+                        ui.id().with(("mod-dl", row_i, &hit.project_id)),
+                        if active { Sense::click() } else { Sense::hover() },
+                    );
+
+                    let painter = ui.painter();
+                    painter.rect_filled(
+                        rect,
+                        Rounding::ZERO,
+                        if card.hovered() { CARD_HI } else { CARD },
+                    );
+                    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+
+                    // Icon (or letter placeholder)
+                    let icon_rect = Rect::from_min_size(rect.min + Vec2::splat(PAD), Vec2::splat(40.0));
+                    let icon_tex = hit
+                        .icon_url
+                        .as_deref()
+                        .and_then(|u| self.mod_icons.get_url(u, ctx));
+                    match icon_tex {
+                        Some(t) => egui::Image::new(egui::load::SizedTexture::new(
+                            t.id(),
+                            t.size_vec2(),
+                        ))
+                        .rounding(Rounding::ZERO)
+                        .paint_at(ui, icon_rect),
+                        None => {
+                            painter.rect_filled(icon_rect, Rounding::ZERO, Color32::from_rgb(34, 30, 52));
+                            painter.text(
+                                icon_rect.center(),
+                                Align2::CENTER_CENTER,
+                                hit.title
+                                    .chars()
+                                    .next()
+                                    .map(|c| c.to_uppercase().to_string())
+                                    .unwrap_or_default(),
+                                FontId::proportional(18.0),
+                                accent(),
+                            );
+                        }
+                    }
+
+                    // Title + description
+                    let text_w = side - PAD * 2.0;
+                    let title = wrapped_galley(ui, &hit.title, 14.5, TEXT, text_w, 2);
+                    let title_pos = egui::pos2(rect.left() + PAD, icon_rect.bottom() + 8.0);
+                    let title_h = title.size().y;
+                    painter.galley(title_pos, title, TEXT);
+                    let desc_y = title_pos.y + title_h + 4.0;
+                    let rows = ((rect.bottom() - PAD + 2.0 - desc_y) / 15.5).floor().max(0.0) as usize;
+                    if rows > 0 {
+                        let desc = wrapped_galley(ui, &hit.description, 12.0, MUTED, text_w, rows.min(5));
+                        painter.galley(egui::pos2(title_pos.x, desc_y), desc, MUTED);
+                    }
+
+                    // Small download button
+                    let (fill, ink) = if installed {
+                        (Color32::from_rgb(34, 30, 52), accent())
+                    } else if !can_install {
+                        (Color32::from_rgb(34, 34, 40), Color32::from_rgb(92, 92, 100))
+                    } else if btn.hovered() {
+                        (lighten(accent_dim(), 18), Color32::WHITE)
+                    } else {
+                        (accent_dim(), Color32::WHITE)
+                    };
+                    painter.rect_filled(btn_rect, Rounding::ZERO, fill);
+                    let c = btn_rect.center();
+                    let stroke = Stroke::new(1.5_f32, ink);
+                    if installed {
+                        painter.line_segment([c + Vec2::new(-4.2, 0.0), c + Vec2::new(-1.4, 3.5)], stroke);
+                        painter.line_segment([c + Vec2::new(-1.4, 3.5), c + Vec2::new(4.9, -3.5)], stroke);
+                    } else {
+                        painter.line_segment([c + Vec2::new(0.0, -5.6), c + Vec2::new(0.0, 2.1)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 2.8), c + Vec2::new(-3.5, -0.7)], stroke);
+                        painter.line_segment([c + Vec2::new(0.0, 2.8), c + Vec2::new(3.5, -0.7)], stroke);
+                        painter.line_segment([c + Vec2::new(-4.9, 5.6), c + Vec2::new(4.9, 5.6)], stroke);
+                    }
+                    let tip = if installed {
+                        "Installed"
+                    } else if !can_install {
+                        disabled_reason
+                    } else {
+                        "Install"
+                    };
+                    let btn = btn.on_hover_text(tip);
+                    if active {
+                        btn.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+                    }
+                    if active && btn.clicked() {
+                        install = Some((hit.project_id.clone(), hit.title.clone()));
+                    }
+                }
+            });
+        }
+        if let Some((project_id, title)) = install {
+            self.start_mod_install(project_id, title, ctx.clone());
+        }
+    }
+}

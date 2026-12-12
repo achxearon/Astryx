@@ -685,6 +685,8 @@ mod tests {
 
     /// Manual end-to-end check: installs 1.21.11, spawns the real Java client, and
     /// verifies it is still alive after loading. Opens a game window.
+    // try_wait reaps the child when it exits on its own.
+    #[allow(clippy::zombie_processes)]
     #[test]
     #[ignore = "launches the real game window (needs a display, Java 21+, and network)"]
     fn live_launch_1_21_11() {

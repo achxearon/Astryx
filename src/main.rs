@@ -253,6 +253,7 @@ struct NebulaApp {
 
     session: Option<auth::Session>,
     accounts: Vec<auth::Session>,
+    accounts_open: bool,
     offline_open: bool,
     offline_name: String,
     offline_err: String,
@@ -261,6 +262,8 @@ struct NebulaApp {
     auth_rx: Option<Receiver<auth::AuthEvent>>,
 
     page: Page,
+    anim_page: Page,
+    page_anim_start: f64,
     config: Config,
     instances: Vec<instance::InstanceSummary>,
     mods_instance: Option<String>,
@@ -445,6 +448,7 @@ impl NebulaApp {
             selected_loader: 0,
             session,
             accounts: auth::list_accounts(),
+            accounts_open: false,
             offline_open: false,
             offline_name: String::new(),
             offline_err: String::new(),
@@ -452,6 +456,8 @@ impl NebulaApp {
             auth_pending: None,
             auth_rx: None,
             page: Page::Home,
+            anim_page: Page::Home,
+            page_anim_start: f64::NEG_INFINITY,
             config: config.clone(),
             instances: scan_instances(),
             mods_instance: None,
@@ -619,9 +625,22 @@ impl eframe::App for NebulaApp {
         self.sidebar(ctx);
         self.launch_panel(ctx);
 
+        let now = ctx.input(|i| i.time);
+        if self.page != self.anim_page {
+            self.anim_page = self.page;
+            self.page_anim_start = now;
+        }
+        let progress = (((now - self.page_anim_start) / 0.16) as f32).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - progress).powi(3);
+        if progress < 1.0 {
+            ctx.request_repaint();
+        }
+
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(30.0, 24.0)))
             .show(ctx, |ui| {
+                ui.set_opacity(eased);
+                ui.add_space((1.0 - eased) * 14.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
@@ -658,6 +677,7 @@ impl eframe::App for NebulaApp {
         }
 
         self.auth_window(ctx);
+        self.accounts_window(ctx);
         self.offline_window(ctx);
 
         if self.import_open {

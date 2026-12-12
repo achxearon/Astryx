@@ -2066,6 +2066,7 @@ impl NebulaApp {
             "Close launcher when game starts",
             &mut self.config.close_after_launch,
         );
+        setting_toggle(ui, "Discord Rich Presence", &mut self.config.discord_presence);
 
         if crate::config::BUNDLED_CF_KEY.is_none_or(str::is_empty) {
             // ----- Services -----------------------------------------------

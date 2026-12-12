@@ -95,6 +95,8 @@ pub struct Config {
     /// Minecraft version cover art on Home and Library.
     #[serde(default = "default_true")]
     pub show_cover_art: bool,
+    #[serde(default = "default_true")]
+    pub discord_presence: bool,
 }
 
 impl Default for Config {
@@ -114,6 +116,7 @@ impl Default for Config {
             mod_card_size: default_card_size(),
             show_background: true,
             show_cover_art: true,
+            discord_presence: true,
         }
     }
 }

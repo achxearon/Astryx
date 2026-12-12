@@ -11,6 +11,7 @@ mod modicons;
 mod modpack;
 mod modrinth;
 mod mojang;
+mod presence;
 
 use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
@@ -280,6 +281,7 @@ struct NebulaApp {
 
     /// Concurrent installs/launches. Replaces the old single `busy` + overlay.
     active_launches: Vec<ActiveLaunch>,
+    presence: presence::Presence,
     next_launch_id: u64,
 
     /// Events from launch threads, tagged with their launch id.
@@ -464,6 +466,7 @@ impl NebulaApp {
             head_rx: None,
             applied_accent: 0,
             active_launches: Vec::new(),
+            presence: presence::Presence::start(),
             next_launch_id: 0,
             launch_rx: None,
             rename_dir: None,
@@ -1224,6 +1227,13 @@ impl NebulaApp {
                                         self.new_name.clear();
                                         self.page = Page::Home;
                                     }
+                                    if msg == "Launched." {
+                                        self.presence.game_started(
+                                            launch.name.clone(),
+                                            launch.mc_version.clone(),
+                                            launch.child.clone(),
+                                        );
+                                    }
                                     if msg == "Launched." && self.config.close_after_launch {
                                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                                     }
@@ -1534,6 +1544,14 @@ impl eframe::App for NebulaApp {
                         Page::Instance => self.instance_ui(ui, ctx),
                     });
             });
+
+        let viewing = self
+            .detail_dir
+            .as_ref()
+            .filter(|_| self.page == Page::Instance)
+            .and_then(|dir| self.instances.iter().find(|i| &i.dir == dir))
+            .map(|i| format!("{} · {}", i.name, i.mc_version));
+        self.presence.update(self.config.discord_presence, viewing);
 
         if self.page != previous_page {
             match self.page {

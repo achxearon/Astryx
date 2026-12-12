@@ -27,6 +27,7 @@
 - **Mods:** a grid of mod cards with icons, names and versions read from each jar. Enable, disable, remove and check for updates.
 - **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
+- **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. Can be turned off in Settings.
 - **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
 - **Reliable downloads:** SHA-1 and size checks, retries, and clear error messages.
 - **Version art:** each Minecraft version gets its own cover art on the Home screen and instance page.

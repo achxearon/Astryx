@@ -242,7 +242,7 @@ fn extract_overrides(
         std::io::copy(&mut entry, &mut file)
             .with_context(|| format!("failed to extract {}", out.display()))?;
         count += 1;
-        if count % 50 == 0 {
+        if count.is_multiple_of(50) {
             set_progress(progress, format!("Extracting overrides: {count} files..."));
         }
     }

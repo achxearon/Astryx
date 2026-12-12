@@ -1491,7 +1491,8 @@ impl eframe::App for NebulaApp {
             || self.auth_rx.is_some()
             || self.launch_rx.is_some()
         {
-            ctx.request_repaint();
+            // Poll background work at ~30 fps instead of redrawing every vsync.
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
     }
 }

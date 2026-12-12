@@ -267,7 +267,7 @@ pub fn install_with_dependencies(
     }
     manifest
         .mods
-        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        .sort_by_key(|a| a.name.to_lowercase());
     modrinth::save_manifest_pub(instance, &manifest)?;
     Ok(installed)
 }

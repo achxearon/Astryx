@@ -1509,8 +1509,8 @@ impl NebulaApp {
                             });
                         });
                         ui.add_space(8.0);
-                        if changed {
-                            if ui
+                        if changed
+                            && ui
                                 .add_enabled(
                                     !self.is_any_launch_active(),
                                     primary_button("Apply overrides"),
@@ -1545,7 +1545,6 @@ impl NebulaApp {
                                     }
                                 }
                             }
-                        }
                         ui.add_space(10.0);
                         ui.label(RichText::new("Danger zone").color(MUTED).size(11.0).strong());
                         ui.add_space(4.0);

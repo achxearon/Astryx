@@ -51,6 +51,27 @@ pub fn key_for(v: &str) -> &'static str {
     }
 }
 
+/// Cover art shipped inside the binary. It takes priority over cached or
+/// downloaded images so every install shows the same art.
+fn bundled(key: &str) -> Option<&'static [u8]> {
+    Some(match key {
+        "tiny_takeover" => include_bytes!("../assets/art/tiny_takeover.jpg"),
+        "chaos_cubed" => include_bytes!("../assets/art/chaos_cubed.jpg"),
+        "wilderness_bound" => include_bytes!("../assets/art/wilderness_bound.jpg"),
+        "deep_freeze" => include_bytes!("../assets/art/deep_freeze.jpg"),
+        "mounts_of_mayhem" => include_bytes!("../assets/art/mounts_of_mayhem.jpg"),
+        "copper_age" => include_bytes!("../assets/art/copper_age.jpg"),
+        "chase_the_skies" => include_bytes!("../assets/art/chase_the_skies.jpg"),
+        "spring_to_life" => include_bytes!("../assets/art/spring_to_life.jpg"),
+        "garden_awakens" => include_bytes!("../assets/art/garden_awakens.jpg"),
+        "tricky_trials" => include_bytes!("../assets/art/tricky_trials.jpg"),
+        "nether_update" => include_bytes!("../assets/art/nether_update.jpg"),
+        "caves_cliffs_1" => include_bytes!("../assets/art/caves_cliffs_1.jpg"),
+        "caves_cliffs_2" => include_bytes!("../assets/art/caves_cliffs_2.jpg"),
+        _ => return None,
+    })
+}
+
 const CONTENT: &str = "https://launchercontent.mojang.com";
 
 /// Image path for a version in Mojang's patch notes: the exact version first,
@@ -127,10 +148,13 @@ impl Art {
         std::thread::spawn(move || {
             let Ok(dir) = crate::launch::data_dir() else { return };
             let path = dir.join("art").join(format!("{key}.jpg"));
-            let cached = std::fs::read(&path)
-                .ok()
-                .and_then(|b| image::load_from_memory(&b).ok());
-            if let Some(img) = cached.or_else(|| fetch(&version, key, &path)) {
+            let embedded = bundled(key).and_then(|b| image::load_from_memory(b).ok());
+            let cached = || {
+                std::fs::read(&path)
+                    .ok()
+                    .and_then(|b| image::load_from_memory(&b).ok())
+            };
+            if let Some(img) = embedded.or_else(cached).or_else(|| fetch(&version, key, &path)) {
                 let full = to_color(&img.to_rgba8());
                 let small = img
                     .resize_exact(192, 108, image::imageops::FilterType::Triangle)

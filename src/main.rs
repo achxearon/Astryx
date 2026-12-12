@@ -746,8 +746,16 @@ impl eframe::App for NebulaApp {
             .show(ctx, |ui| {
                 ui.set_opacity(eased);
                 ui.add_space((1.0 - eased) * 14.0);
+                // Card grids size themselves from the width, so a scrollbar that
+                // comes and goes would resize them every frame.
+                let bar = if matches!(self.page, Page::Home | Page::Mods) {
+                    egui::scroll_area::ScrollBarVisibility::AlwaysVisible
+                } else {
+                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+                };
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(bar)
                     .show(ui, |ui| match self.page {
                         Page::Home => self.home_ui(ui, ctx),
                         Page::Mods => self.mods_ui(ui, ctx),

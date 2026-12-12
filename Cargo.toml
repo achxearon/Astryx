@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+md-5 = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 directories = "5"
 eframe = { version = "0.29", default-features = true }

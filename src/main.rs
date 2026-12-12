@@ -251,6 +251,11 @@ struct NebulaApp {
     selected_loader: usize,
 
     session: Option<auth::Session>,
+    accounts: Vec<auth::Session>,
+    offline_open: bool,
+    offline_name: String,
+    offline_err: String,
+    offline_fresh: bool,
     auth_pending: Option<auth::DeviceCodeInfo>,
     auth_rx: Option<Receiver<auth::AuthEvent>>,
 
@@ -434,6 +439,11 @@ impl NebulaApp {
             ],
             selected_loader: 0,
             session,
+            accounts: auth::list_accounts(),
+            offline_open: false,
+            offline_name: String::new(),
+            offline_err: String::new(),
+            offline_fresh: false,
             auth_pending: None,
             auth_rx: None,
             page: Page::Home,
@@ -680,10 +690,10 @@ impl NebulaApp {
                 plan.height = win_h;
                 if let Some(session) = session {
                     let session = auth::ensure_valid(&session)?;
+                    plan.user_type = auth::user_type(&session).to_string();
                     plan.username = session.name;
                     plan.uuid = session.uuid;
                     plan.access_token = session.access_token;
-                    plan.user_type = "msa".to_string();
                 }
                 if launch_after {
                     if cancel.load(Ordering::Relaxed) {
@@ -814,10 +824,10 @@ impl NebulaApp {
                 plan.height = win_h;
                 if let Some(session) = session {
                     let session = auth::ensure_valid(&session)?;
+                    plan.user_type = auth::user_type(&session).to_string();
                     plan.username = session.name;
                     plan.uuid = session.uuid;
                     plan.access_token = session.access_token;
-                    plan.user_type = "msa".to_string();
                 }
                 if cancel.load(Ordering::Relaxed) {
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Cancelled.".to_string()))));
@@ -1054,13 +1064,49 @@ impl NebulaApp {
         self.auth_rx = Some(auth::spawn_login());
     }
 
+    /// Removes the active account; the next saved one (if any) becomes active.
     fn sign_out(&mut self) {
         match auth::clear_session() {
             Ok(()) => {
-                self.session = None;
-                self.status = "Signed out.".to_string();
+                self.session = auth::load_session().ok().flatten();
+                self.accounts = auth::list_accounts();
+                self.status = match &self.session {
+                    Some(s) => format!("Switched to {}.", s.name),
+                    None => "Signed out.".to_string(),
+                };
             }
             Err(e) => self.status = format!("Sign-out error: {e:#}"),
+        }
+    }
+
+    fn switch_account(&mut self, uuid: &str) {
+        match auth::set_active(uuid) {
+            Ok(Some(session)) => {
+                self.status = format!("Switched to {}.", session.name);
+                self.session = Some(session);
+            }
+            Ok(None) => self.status = "That account no longer exists.".to_string(),
+            Err(e) => self.status = format!("Could not switch account: {e:#}"),
+        }
+        self.accounts = auth::list_accounts();
+    }
+
+    fn open_offline_dialog(&mut self) {
+        self.offline_open = true;
+        self.offline_name.clear();
+        self.offline_err.clear();
+        self.offline_fresh = true;
+    }
+
+    fn add_offline_account(&mut self) {
+        match auth::add_offline(&self.offline_name) {
+            Ok(session) => {
+                self.status = format!("Added offline account {}.", session.name);
+                self.session = Some(session);
+                self.offline_open = false;
+                self.accounts = auth::list_accounts();
+            }
+            Err(e) => self.offline_err = format!("{e:#}"),
         }
     }
 
@@ -1078,6 +1124,7 @@ impl NebulaApp {
                         Ok(session) => {
                             self.status = format!("Signed in as {}.", session.name);
                             self.session = Some(session);
+                            self.accounts = auth::list_accounts();
                         }
                         Err(e) => self.status = format!("Sign-in error: {e:#}"),
                     }
@@ -1504,6 +1551,7 @@ impl eframe::App for NebulaApp {
         }
 
         self.auth_window(ctx);
+        self.offline_window(ctx);
 
         if self.import_open {
             self.import_window(ctx);

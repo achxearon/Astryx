@@ -705,10 +705,10 @@ mod tests {
         match crate::auth::load_session() {
             Ok(Some(session)) => match crate::auth::ensure_valid(&session) {
                 Ok(session) => {
+                    plan.user_type = crate::auth::user_type(&session).to_string();
                     plan.username = session.name;
                     plan.uuid = session.uuid;
                     plan.access_token = session.access_token;
-                    plan.user_type = "msa".to_string();
                     eprintln!("using account {}", plan.username);
                 }
                 Err(e) => eprintln!("auth refresh failed, using offline profile: {e:#}"),

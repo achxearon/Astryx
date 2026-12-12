@@ -2,7 +2,8 @@ use super::*;
 
 const COLLAPSED: f32 = 56.0;
 const EXPANDED: f32 = 204.0;
-const HEIGHT: f32 = 240.0;
+const HEIGHT: f32 = 196.0;
+const BRAND_HEIGHT: f32 = 44.0;
 const MARGIN: f32 = 12.0;
 
 /// Small line icons for the collapsed island.
@@ -54,6 +55,28 @@ impl NebulaApp {
         let label = name.clone().unwrap_or_else(|| "Sign in".to_string());
         let mut open_accounts = false;
 
+        // Brand sits in the top-left corner, outside the floating island.
+        egui::TopBottomPanel::top("brand")
+            .exact_height(BRAND_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::none())
+            .show(ctx, |ui| {
+                let bar = ui.max_rect();
+                let cy = bar.center().y + 4.0;
+                let icon = Rect::from_center_size(
+                    egui::pos2(bar.left() + MARGIN + 10.0, cy),
+                    Vec2::splat(20.0),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(icon), |ui| brand_icon(ui, 2.0));
+                ui.painter().text(
+                    egui::pos2(icon.right() + 8.0, cy),
+                    Align2::LEFT_CENTER,
+                    "Nebula",
+                    FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into())),
+                    accent(),
+                );
+            });
+
         // Reserve only the collapsed width, so expanding never reflows the page.
         egui::SidePanel::left("sidebar")
             .exact_width(COLLAPSED + MARGIN)
@@ -102,29 +125,13 @@ impl NebulaApp {
                 let icon_x = island.left() + COLLAPSED / 2.0;
                 let text_x = island.left() + COLLAPSED;
 
-                let brand = row(10.0, 32.0);
-                ui.allocate_new_ui(
-                    egui::UiBuilder::new().max_rect(Rect::from_center_size(
-                        egui::pos2(icon_x, brand.center().y),
-                        Vec2::splat(20.0),
-                    )),
-                    |ui| brand_icon(ui, 2.0),
-                );
-                ui.painter().text(
-                    egui::pos2(text_x, brand.center().y),
-                    Align2::LEFT_CENTER,
-                    "Nebula",
-                    FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into())),
-                    fade(accent()),
-                );
-
                 let items = [
                     (Page::Home, "Home"),
                     (Page::Mods, "Browse mods"),
                     (Page::Settings, "Settings"),
                 ];
                 for (i, (target, text)) in items.into_iter().enumerate() {
-                    let rect = row(54.0 + i as f32 * 40.0, 36.0);
+                    let rect = row(10.0 + i as f32 * 40.0, 36.0);
                     let response = ui
                         .interact(rect, id.with(text), Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -149,14 +156,14 @@ impl NebulaApp {
                     }
                 }
 
-                let divider = island.top() + 180.0;
+                let divider = island.top() + 136.0;
                 ui.painter().hline(
                     island.x_range().shrink(10.0),
                     divider,
                     Stroke::new(1.0_f32, BORDER),
                 );
 
-                let rect = row(188.0, 44.0);
+                let rect = row(144.0, 44.0);
                 let account = ui
                     .interact(rect, id.with("account"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);

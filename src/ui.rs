@@ -32,8 +32,8 @@ pub(super) fn scrim(ui: &egui::Ui, rect: Rect, base: u8) {
 
 fn brand_icon(ui: &mut egui::Ui, px: f32) {
     const G: [&str; 10] = [
-        "..d.ll.d..", ".d..ll..d.", "..dmwwmd..", ".d.mwwm.d.", "llwwwwwwll",
-        "llwwwwwwll", ".d.mwwm.d.", "..dmwwmd..", ".d..ll..d.", "..d.ll.d..",
+        "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
+        "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
     ];
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(px * 10.0), Sense::hover());
     for (y, row) in G.iter().enumerate() {

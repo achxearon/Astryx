@@ -77,11 +77,11 @@ enum DetailTab {
     Settings,
 }
 
-/// Window icon: the 10x10 sparkle used as the brand mark, scaled up.
+/// Window icon: the 10x10 spiral galaxy used as the brand mark, scaled up.
 fn app_icon() -> egui::IconData {
     const G: [&str; 10] = [
-        "..d.ll.d..", ".d..ll..d.", "..dmwwmd..", ".d.mwwm.d.", "llwwwwwwll",
-        "llwwwwwwll", ".d.mwwm.d.", "..dmwwmd..", ".d..ll..d.", "..d.ll.d..",
+        "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
+        "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
     ];
     const SCALE: usize = 12;
     const SIZE: usize = 10 * SCALE;

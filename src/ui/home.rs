@@ -94,7 +94,12 @@ impl NebulaApp {
                             .size(14.0),
                         );
                         ui.label(RichText::new(&inst.name).size(32.0).strong());
-                        ui.label(RichText::new("Last played").color(MUTED).size(13.0));
+                        let played = if inst.playtime_secs > 0 {
+                            format!("Last played · {} played", playtime::format_duration(inst.playtime_secs))
+                        } else {
+                            "Last played".to_string()
+                        };
+                        ui.label(RichText::new(played).color(MUTED).size(13.0));
                     }
                     None => {
                         ui.horizontal(|ui| {
@@ -196,6 +201,15 @@ impl NebulaApp {
                     FontId::proportional(13.0),
                     Color32::from_rgb(215, 215, 222),
                 );
+                if inst.playtime_secs > 0 {
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 20.0, rect.top() + 68.0),
+                        Align2::LEFT_CENTER,
+                        format!("{} played", playtime::format_duration(inst.playtime_secs)),
+                        FontId::proportional(13.0),
+                        Color32::from_rgb(170, 170, 180),
+                    );
+                }
                 let button_rect = Rect::from_min_size(
                     egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0 - 36.0),
                     Vec2::new(84.0, 36.0),

@@ -47,6 +47,8 @@ pub struct InstanceSummary {
     pub java_path: Option<String>,
     /// Per-instance memory override in MB, if any.
     pub memory_mb: Option<u32>,
+    /// Total time played, in seconds.
+    pub playtime_secs: u64,
 }
 
 pub fn meta_path(dir: &Path) -> PathBuf {
@@ -66,6 +68,7 @@ pub fn save(dir: &Path, meta: &InstanceMeta) -> Result<()> {
 }
 
 pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
+    let playtime_secs = crate::playtime::load(dir).total_secs;
     match load(dir) {
         Some(meta) => InstanceSummary {
             dir: dir_name.to_string(),
@@ -85,6 +88,7 @@ pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
             version_url: meta.version_url,
             java_path: meta.java_path,
             memory_mb: meta.memory_mb,
+            playtime_secs,
         },
         None => InstanceSummary {
             dir: dir_name.to_string(),
@@ -97,6 +101,7 @@ pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
             version_url: String::new(),
             java_path: None,
             memory_mb: None,
+            playtime_secs,
         },
     }
 }

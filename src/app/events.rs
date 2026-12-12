@@ -150,7 +150,7 @@ impl NebulaApp {
                         } else {
                             self.instances = scan_instances();
                         }
-                        if (is_launched || is_pack) && self.page == Page::Mods {
+                        if (is_launched || is_pack) && matches!(self.page, Page::Mods | Page::Instance) {
                             self.refresh_mods();
                         }
                     }

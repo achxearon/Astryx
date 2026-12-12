@@ -9,6 +9,7 @@ mod intro;
 mod mods;
 mod new_instance;
 mod onboarding;
+mod packs;
 mod popups;
 mod settings;
 mod sidebar;

@@ -21,7 +21,7 @@ use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -303,6 +303,7 @@ struct NebulaApp {
 
     /// Events from launch threads, tagged with their launch id.
     launch_rx: Option<Receiver<(u64, LaunchEvent)>>,
+    launch_tx: Option<Sender<(u64, LaunchEvent)>>,
 
     /// Instance being renamed (dir) and the new name being typed.
     rename_dir: Option<String>,
@@ -348,6 +349,8 @@ struct ActiveLaunch {
     done: bool,
     cancel: Arc<AtomicBool>,
     child: Arc<Mutex<Option<Child>>>,
+    /// Live progress text written by the worker thread.
+    live: Arc<Mutex<String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -507,6 +510,7 @@ impl NebulaApp {
             presence: presence::Presence::start(),
             next_launch_id: 0,
             launch_rx: None,
+            launch_tx: None,
             rename_dir: None,
             rename_text: String::new(),
             delete_dir: None,
@@ -540,6 +544,17 @@ impl NebulaApp {
     /// only/first installed instance.
     fn is_any_launch_active(&self) -> bool {
         self.active_launches.iter().any(|l| !l.done)
+    }
+
+    /// One shared channel carries the events of every running task.
+    fn launch_sender(&mut self) -> Sender<(u64, LaunchEvent)> {
+        if let (Some(tx), Some(_)) = (&self.launch_tx, &self.launch_rx) {
+            return tx.clone();
+        }
+        let (tx, rx) = mpsc::channel();
+        self.launch_rx = Some(rx);
+        self.launch_tx = Some(tx.clone());
+        tx
     }
 
     fn mods_target(&self) -> Option<(String, String, String)> {

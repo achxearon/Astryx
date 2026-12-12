@@ -166,13 +166,13 @@ impl NebulaApp {
         );
         ui.add_space(8.0);
 
-        let can_install = target.is_some() && !is_vanilla && !self.is_any_launch_active();
+        let can_install = target.is_some() && !is_vanilla;
         let disabled_reason = if target.is_none() {
             "Create an instance first."
         } else if is_vanilla {
             "Vanilla instances can't load mods. Use a Fabric, Quilt, NeoForge or Forge instance."
         } else {
-            "Wait for the running game or install to finish."
+            ""
         };
         let mut install: Option<(String, String)> = None;
         let results = self.mod_results.clone();

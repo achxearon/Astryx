@@ -40,8 +40,8 @@ fn brand_icon(ui: &mut egui::Ui, px: f32) {
         for (x, ch) in row.bytes().enumerate() {
             let c = match ch {
                 b'w' => Color32::WHITE,
-                b'l' => ACCENT,
-                b'm' => ACCENT_DIM,
+                b'l' => accent(),
+                b'm' => accent_dim(),
                 b'd' => Color32::from_rgb(76, 29, 149),
                 _ => continue,
             };
@@ -79,6 +79,42 @@ fn wrapped_galley(
     );
     job.wrap.max_rows = max_rows;
     ui.fonts(|f| f.layout_job(job))
+}
+
+fn paint_head(ui: &egui::Ui, head: &Option<egui::TextureHandle>, rect: Rect, initial: &str) {
+    match head {
+        Some(t) => {
+            egui::Image::new(egui::load::SizedTexture::new(t.id(), t.size_vec2()))
+                .rounding(Rounding::ZERO)
+                .paint_at(ui, rect);
+        }
+        None => {
+            ui.painter()
+                .rect_filled(rect, Rounding::ZERO, Color32::from_rgb(44, 44, 50));
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                initial,
+                FontId::proportional(13.0),
+                TEXT,
+            );
+        }
+    }
+}
+
+fn section_title(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(24.0);
+    ui.label(RichText::new(text).size(18.0).strong());
+    ui.add_space(6.0);
+}
+
+fn setting_toggle(ui: &mut egui::Ui, label: &str, on: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).size(14.5));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            toggle(ui, on);
+        });
+    });
 }
 
 fn page_title(ui: &mut egui::Ui, text: &str) {
@@ -137,7 +173,7 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         response.mark_changed();
     }
     let t = ui.ctx().animate_bool(response.id, *on);
-    let track = lerp_color(Color32::from_rgb(54, 54, 60), ACCENT_DIM, t);
+    let track = lerp_color(Color32::from_rgb(54, 54, 60), accent_dim(), t);
     ui.painter().rect_filled(rect, Rounding::ZERO, track);
     let x = rect.left() + 11.0 + t * (rect.width() - 22.0);
     let knob = lerp_color(Color32::from_rgb(168, 168, 176), Color32::WHITE, t);
@@ -178,7 +214,7 @@ fn memory_bar(ui: &mut egui::Ui, value: &mut u32, interactive: bool) -> bool {
         track.min,
         egui::pos2(track.left() + track.width() * frac, track.bottom()),
     );
-    ui.painter().rect_filled(fill, Rounding::ZERO, ACCENT_DIM);
+    ui.painter().rect_filled(fill, Rounding::ZERO, accent_dim());
     if interactive {
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
@@ -343,6 +379,9 @@ fn make_topo(w: usize, h: usize) -> egui::ColorImage {
 impl NebulaApp {
     pub(super) fn paint_ambient(&mut self, ctx: &egui::Context) {
         self.ensure_topo(ctx);
+        if !self.config.show_background {
+            return;
+        }
         let painter = ctx.layer_painter(egui::LayerId::background());
         let screen = ctx.screen_rect();
         if let Some(t) = &self.topo_bg {
@@ -417,6 +456,8 @@ impl NebulaApp {
     // ----- sidebar -----------------------------------------------------
 
     pub(super) fn sidebar(&mut self, ctx: &egui::Context) {
+        self.update_head(ctx);
+        let head = self.head.clone();
         let name = self.session.as_ref().map(|s| s.name.clone());
         let initial = name
             .as_ref()
@@ -445,7 +486,7 @@ impl NebulaApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         brand_icon(ui, 2.0);
-                        ui.label(RichText::new("Nebula").color(ACCENT).font(egui::FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into()))));
+                        ui.label(RichText::new("Nebula").color(accent()).font(egui::FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into()))));
                     });
                 });
                 ui.add_space(22.0);
@@ -454,7 +495,6 @@ impl NebulaApp {
                     (Page::Home, "Home"),
                     (Page::Library, "Library"),
                     (Page::Mods, "Browse mods"),
-                    (Page::New, "New instance"),
                     (Page::Settings, "Settings"),
                 ];
                 for (target, text) in items {
@@ -472,16 +512,11 @@ impl NebulaApp {
                     if response.hovered() {
                         ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
                     }
-                    let center = egui::pos2(rect.left() + 24.0, rect.center().y);
-                    ui.painter()
-                        .circle_filled(center, 15.0, Color32::from_rgb(44, 44, 50));
-                    ui.painter().text(
-                        center,
-                        Align2::CENTER_CENTER,
-                        &initial,
-                        FontId::proportional(13.0),
-                        TEXT,
+                    let head_rect = Rect::from_center_size(
+                        egui::pos2(rect.left() + 24.0, rect.center().y),
+                        Vec2::splat(30.0),
                     );
+                    paint_head(ui, &head, head_rect, &initial);
                     ui.painter().text(
                         egui::pos2(rect.left() + 48.0, rect.center().y),
                         Align2::LEFT_CENTER,
@@ -513,7 +548,19 @@ impl NebulaApp {
 
     pub(super) fn home_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.ensure_topo(ctx);
-        page_title(ui, "Home");
+        let mut go_new = false;
+        let mut go_import = false;
+        ui.horizontal(|ui| {
+            page_title(ui, "Home");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(primary_button("New instance").min_size(Vec2::new(0.0, 40.0)))
+                    .clicked()
+                {
+                    go_new = true;
+                }
+            });
+        });
         ui.add_space(14.0);
 
         let last = self.last_played_instance();
@@ -534,8 +581,6 @@ impl NebulaApp {
 
         let mut play: Option<String> = None;
         let mut open_folder: Option<String> = None;
-        let mut go_new = false;
-        let mut go_import = false;
         let inner = Rect::from_min_max(
             egui::pos2(rect.left() + 26.0, rect.top() + 24.0),
             egui::pos2(rect.right() - 26.0, rect.bottom() - 24.0),
@@ -941,7 +986,7 @@ impl NebulaApp {
         if is_vanilla {
             egui::Frame::none()
                 .fill(CARD)
-                .stroke(Stroke::new(1.0_f32, ACCENT_DIM))
+                .stroke(Stroke::new(1.0_f32, accent_dim()))
                 .inner_margin(egui::Margin::symmetric(14.0, 10.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1007,11 +1052,11 @@ impl NebulaApp {
 
         const GAP: f32 = 12.0;
         const PAD: f32 = 12.0;
-        const MIN_W: f32 = 170.0;
+        let min_w = self.config.mod_card_min_width();
         const BTN: f32 = 30.0;
         // As many square cards per row as fit; they stretch to fill the width.
         let avail = ui.available_width() - 12.0;
-        let cols = (((avail + GAP) / (MIN_W + GAP)).floor() as usize).clamp(1, 8);
+        let cols = (((avail + GAP) / (min_w + GAP)).floor() as usize).clamp(1, 8);
         let side = ((avail - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
         ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
 
@@ -1069,7 +1114,7 @@ impl NebulaApp {
                                     .map(|c| c.to_uppercase().to_string())
                                     .unwrap_or_default(),
                                 FontId::proportional(18.0),
-                                ACCENT,
+                                accent(),
                             );
                         }
                     }
@@ -1089,13 +1134,13 @@ impl NebulaApp {
 
                     // Small download button
                     let (fill, ink) = if installed {
-                        (Color32::from_rgb(34, 30, 52), ACCENT)
+                        (Color32::from_rgb(34, 30, 52), accent())
                     } else if !can_install {
                         (Color32::from_rgb(34, 34, 40), Color32::from_rgb(92, 92, 100))
                     } else if btn.hovered() {
-                        (Color32::from_rgb(139, 82, 245), Color32::WHITE)
+                        (lighten(accent_dim(), 18), Color32::WHITE)
                     } else {
-                        (ACCENT_DIM, Color32::WHITE)
+                        (accent_dim(), Color32::WHITE)
                     };
                     painter.rect_filled(btn_rect, Rounding::ZERO, fill);
                     let c = btn_rect.center();
@@ -1788,7 +1833,7 @@ impl NebulaApp {
                             Align2::CENTER_CENTER,
                             letter,
                             FontId::proportional(22.0),
-                            if enabled { ACCENT } else { MUTED },
+                            if enabled { accent() } else { MUTED },
                         );
                     }
                 }
@@ -1809,8 +1854,8 @@ impl NebulaApp {
                 ui.painter()
                     .galley(egui::pos2(text_x, rect.top() + 42.0), sub_galley, MUTED);
                 if let Some(number) = &update_number {
-                    let g = fit_text(ui, &format!("new: {number}"), 12.0, ACCENT, text_w);
-                    ui.painter().galley(egui::pos2(text_x, rect.top() + 60.0), g, ACCENT);
+                    let g = fit_text(ui, &format!("new: {number}"), 12.0, accent(), text_w);
+                    ui.painter().galley(egui::pos2(text_x, rect.top() + 60.0), g, accent());
                 }
 
                 // Bottom row: Remove (left), Update + toggle (right)
@@ -1885,22 +1930,14 @@ impl NebulaApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
-                    ui.painter()
-                        .circle_filled(rect.center(), 16.0, Color32::from_rgb(44, 44, 50));
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     let initial = self
                         .session
                         .as_ref()
                         .and_then(|s| s.name.chars().next())
                         .map(|c| c.to_uppercase().to_string())
                         .unwrap_or_else(|| "?".to_string());
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        initial,
-                        FontId::proportional(14.0),
-                        TEXT,
-                    );
+                    paint_head(ui, &self.head, rect, &initial);
                     ui.vertical(|ui| {
                         match &self.session {
                             Some(session) => {
@@ -1940,7 +1977,81 @@ impl NebulaApp {
             self.sign_out();
         }
 
+        // ----- Appearance ---------------------------------------------
+        section_title(ui, "Appearance");
+        field_label(ui, "Accent colour");
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            for (name, rgb, _) in config::ACCENT_PRESETS.iter() {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                ui.painter()
+                    .rect_filled(rect, Rounding::ZERO, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+                if self.config.accent == *name {
+                    ui.painter().rect_stroke(
+                        rect.expand(3.0),
+                        Rounding::ZERO,
+                        Stroke::new(2.0_f32, TEXT),
+                    );
+                }
+                if resp.clicked() {
+                    self.config.accent = name.to_string();
+                }
+                resp.on_hover_text(*name)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+            }
+            let custom = self.config.accent == "Custom";
+            let mut c = self.config.accent_custom;
+            if ui.color_edit_button_srgb(&mut c).changed() {
+                self.config.accent_custom = c;
+                self.config.accent = "Custom".to_string();
+            }
+            ui.label(
+                RichText::new("Custom")
+                    .size(12.5)
+                    .color(if custom { TEXT } else { MUTED }),
+            );
+        });
+
+        ui.add_space(14.0);
+        field_label(ui, "Interface scale");
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for step in config::SCALE_STEPS {
+                let selected = (self.config.ui_scale - step).abs() < 0.01;
+                if pill(ui, &format!("{:.0}%", step * 100.0), selected).clicked() {
+                    self.config.ui_scale = step;
+                }
+            }
+        });
+
+        ui.add_space(14.0);
+        field_label(ui, "Mod card size");
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for size in ["Small", "Medium", "Large"] {
+                if pill(ui, size, self.config.mod_card_size == size).clicked() {
+                    self.config.mod_card_size = size.to_string();
+                }
+            }
+        });
+
         ui.add_space(16.0);
+        setting_toggle(ui, "Background glow and dot grid", &mut self.config.show_background);
+        ui.add_space(6.0);
+        setting_toggle(ui, "Minecraft version cover art", &mut self.config.show_cover_art);
+        ui.add_space(12.0);
+        if ui
+            .add(ghost_button("Reset appearance").min_size(Vec2::new(0.0, 34.0)))
+            .clicked()
+        {
+            self.config.reset_appearance();
+        }
+
+        // ----- Game ---------------------------------------------------
+        section_title(ui, "Game");
         field_label(ui, "Java path");
         ui.add_space(2.0);
         ui.add(
@@ -1949,38 +2060,6 @@ impl NebulaApp {
                 .margin(Vec2::new(14.0, 12.0))
                 .desired_width(f32::INFINITY),
         );
-
-        ui.add_space(14.0);
-        field_label(ui, "CurseForge API key");
-        ui.add_space(2.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut self.config.curseforge_key)
-                .password(true)
-                .hint_text("Optional, from console.curseforge.com")
-                .margin(Vec2::new(14.0, 12.0))
-                .desired_width(f32::INFINITY),
-        );
-
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            ui.vertical(|ui| {
-                field_label(ui, "Window width");
-                ui.add_space(2.0);
-                ui.add(
-                    egui::DragValue::new(&mut self.config.window_width)
-                        .range(320..=7680),
-                );
-            });
-            ui.vertical(|ui| {
-                field_label(ui, "Window height");
-                ui.add_space(2.0);
-                ui.add(
-                    egui::DragValue::new(&mut self.config.window_height)
-                        .range(240..=4320),
-                );
-            });
-        });
 
         ui.add_space(16.0);
         field_label(
@@ -1993,13 +2072,40 @@ impl NebulaApp {
             self.config.memory_mb = memory;
         }
 
-        ui.add_space(16.0);
+        ui.add_space(14.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Close launcher when game starts").size(14.5));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                toggle(ui, &mut self.config.close_after_launch);
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.vertical(|ui| {
+                field_label(ui, "Window width");
+                ui.add_space(2.0);
+                ui.add(egui::DragValue::new(&mut self.config.window_width).range(320..=7680));
+            });
+            ui.vertical(|ui| {
+                field_label(ui, "Window height");
+                ui.add_space(2.0);
+                ui.add(egui::DragValue::new(&mut self.config.window_height).range(240..=4320));
             });
         });
+
+        ui.add_space(16.0);
+        setting_toggle(
+            ui,
+            "Close launcher when game starts",
+            &mut self.config.close_after_launch,
+        );
+
+        // ----- Services -----------------------------------------------
+        section_title(ui, "Services");
+        field_label(ui, "CurseForge API key");
+        ui.add_space(2.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.config.curseforge_key)
+                .password(true)
+                .hint_text("Optional, from console.curseforge.com")
+                .margin(Vec2::new(14.0, 12.0))
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(8.0);
 
         if before != self.config {
             if let Err(e) = self.config.save() {

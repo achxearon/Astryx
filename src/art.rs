@@ -10,6 +10,8 @@ pub struct Art {
     requested: HashSet<&'static str>,
     tx: Sender<Loaded>,
     rx: Receiver<Loaded>,
+    /// Turned off from Settings to hide version cover art.
+    pub enabled: bool,
 }
 
 /// Maps a Minecraft version to a background image name.
@@ -65,6 +67,7 @@ impl Art {
             requested: HashSet::new(),
             tx,
             rx,
+            enabled: true,
         }
     }
 
@@ -79,7 +82,7 @@ impl Art {
 
     pub fn request(&mut self, version: &str, ctx: &egui::Context) {
         self.poll(ctx);
-        if version.is_empty() {
+        if version.is_empty() || !self.enabled {
             return;
         }
         let key = key_for(version);
@@ -104,6 +107,9 @@ impl Art {
     }
 
     pub fn get(&self, version: &str) -> Option<&egui::TextureHandle> {
+        if !self.enabled {
+            return None;
+        }
         self.textures.get(key_for(version))
     }
 

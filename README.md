@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  A fast, lightweight Minecraft launcher written in Rust.<br>
+  A Minecraft launcher written in Rust.<br>
   Microsoft sign-in, Modrinth and CurseForge, and every major mod loader.
 </p>
 
@@ -19,7 +19,7 @@
 
 ## Features
 
-- **Accounts:** Microsoft sign-in with secure local token storage (kept outside the repo, file mode `0600`).
+- **Accounts:** multiple Microsoft accounts and offline accounts, switched from the right-click account menu. Offline accounts work in singleplayer and on offline-mode servers only.
 - **Versions:** Minecraft 1.21.11 and newer, including the latest releases.
 - **Loaders:** Fabric, Quilt, NeoForge and Forge, using the exact loader version a modpack requests.
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.
@@ -27,28 +27,23 @@
 - **Mods:** a grid of mod cards with icons, names and versions read from each jar. Enable, disable, remove and check for updates.
 - **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
+- **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
 - **Reliable downloads:** SHA-1 and size checks, retries, and clear error messages.
-- **Version art:** each Minecraft version gets its own cover art on the Home screen, Library cards and instance page.
+- **Version art:** each Minecraft version gets its own cover art on the Home screen and instance page.
 
 ## Design
 
-Dark, glassy and minimal. Soft rounded cards over a blurred topographic background with a faint dot grid, a violet accent, and a pixel-art sparkle as the brand mark. The pixel font is used only for the name.
+Dark and minimal, with square corners over a soft topographic glow, an adjustable accent colour and a pixel-art spiral galaxy as the brand mark.
 
-## Build and run
+## CurseForge and cover art
 
-```bash
-cargo run --release
-```
+CurseForge search works without setup in builds that include a key. When building from source, set `CURSEFORGE_API_KEY` or add your own key in **Settings**. CurseForge modpack (`.zip`) import is not supported yet.
 
-Requires a recent stable Rust toolchain. On Linux you also need the usual Wayland/X11 and Vulkan or OpenGL libraries. Nebula stores its data in `~/.local/share/nebula` (override with `NEBULA_DATA_DIR`).
+Version cover art is downloaded from Mojang on first use and cached locally.
 
-## CurseForge
+## Data
 
-CurseForge search and install need your own API key. Create one at [console.curseforge.com](https://console.curseforge.com) and paste it in **Settings**. No key is bundled with Nebula. CurseForge modpack (`.zip`) import is not supported yet.
-
-## Version art
-
-Cover art is not shipped with the repository. Place 1280x720 JPEGs named by version key (for example `tricky_trials.jpg`) in `<data dir>/art/`. Versions without art simply show the plain card.
+Nebula stores its data in `~/.local/share/nebula` (override with `NEBULA_DATA_DIR`).
 
 ## License
 

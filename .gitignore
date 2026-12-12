@@ -5,4 +5,5 @@
 instances/
 accounts.json
 auth/
+.cargo/config.toml
 session.json

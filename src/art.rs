@@ -51,6 +51,38 @@ pub fn key_for(v: &str) -> &'static str {
     }
 }
 
+const CONTENT: &str = "https://launchercontent.mojang.com";
+
+/// Image path for a version in Mojang's patch notes: the exact version first,
+/// then any release sharing the same art key.
+fn image_url(index: &serde_json::Value, version: &str, key: &str) -> Option<String> {
+    let entries = index["entries"].as_array()?;
+    let entry = entries
+        .iter()
+        .find(|e| e["version"] == version)
+        .or_else(|| {
+            entries.iter().find(|e| {
+                e["type"] == "release" && e["version"].as_str().is_some_and(|v| key_for(v) == key)
+            })
+        })?;
+    Some(format!("{CONTENT}{}", entry["image"]["url"].as_str()?))
+}
+
+/// Downloads cover art and caches it for the next start.
+fn fetch(version: &str, key: &str, path: &std::path::Path) -> Option<image::DynamicImage> {
+    let get = |url: &str| {
+        let res = crate::launch::shared_client().get(url).send().ok()?;
+        res.error_for_status().ok()?.bytes().ok()
+    };
+    let index = get(&format!("{CONTENT}/v2/javaPatchNotes.json"))?;
+    let index: serde_json::Value = serde_json::from_slice(&index).ok()?;
+    let bytes = get(&image_url(&index, version, key)?)?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    std::fs::write(path, &bytes).ok()?;
+    Some(img)
+}
+
 fn to_color(img: &image::RgbaImage) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied(
         [img.width() as usize, img.height() as usize],
@@ -91,10 +123,14 @@ impl Art {
         }
         let tx = self.tx.clone();
         let ctx = ctx.clone();
+        let version = version.to_string();
         std::thread::spawn(move || {
             let Ok(dir) = crate::launch::data_dir() else { return };
             let path = dir.join("art").join(format!("{key}.jpg"));
-            if let Ok(img) = image::open(path) {
+            let cached = std::fs::read(&path)
+                .ok()
+                .and_then(|b| image::load_from_memory(&b).ok());
+            if let Some(img) = cached.or_else(|| fetch(&version, key, &path)) {
                 let full = to_color(&img.to_rgba8());
                 let small = img
                     .resize_exact(192, 108, image::imageops::FilterType::Triangle)
@@ -130,4 +166,21 @@ pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect) {
         .uv(uv)
         .rounding(Rounding::ZERO)
         .paint_at(ui, rect);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_exact_version_then_same_key() {
+        let index = serde_json::json!({"entries": [
+            {"version": "1.21.11", "type": "release", "image": {"url": "/a.jpg"}},
+            {"version": "26.1", "type": "release", "image": {"url": "/b.jpg"}},
+        ]});
+        let url = |v| image_url(&index, v, key_for(v));
+        assert_eq!(url("1.21.11"), Some(format!("{CONTENT}/a.jpg")));
+        assert_eq!(url("26.1.2"), Some(format!("{CONTENT}/b.jpg")));
+        assert_eq!(url("26.3"), None);
+    }
 }

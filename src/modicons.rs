@@ -162,8 +162,32 @@ impl ModIcons {
     }
 }
 
+/// Renders an SVG icon. Linked images are ignored so a jar cannot read local files.
+fn decode_svg(bytes: &[u8]) -> Option<egui::ColorImage> {
+    use resvg::{tiny_skia, usvg};
+    let mut opt = usvg::Options::default();
+    opt.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+    let size = tree.size();
+    let scale = (96.0 / size.width()).min(96.0 / size.height());
+    let shift = |side: f32| (96.0 - side * scale) / 2.0;
+    let transform = tiny_skia::Transform::from_row(
+        scale,
+        0.0,
+        0.0,
+        scale,
+        shift(size.width()),
+        shift(size.height()),
+    );
+    let mut pixmap = tiny_skia::Pixmap::new(96, 96)?;
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Some(egui::ColorImage::from_rgba_premultiplied([96, 96], pixmap.data()))
+}
+
 fn decode_icon(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return decode_svg(bytes);
+    };
     let small = img
         .resize_to_fill(96, 96, image::imageops::FilterType::Triangle)
         .to_rgba8();
@@ -380,6 +404,15 @@ mod tests {
         let t = "displayName=\"Cool Mod\"\nlogoFile = 'logo.png'\n";
         assert_eq!(toml_value(t, "displayName").as_deref(), Some("Cool Mod"));
         assert_eq!(toml_value(t, "logoFile").as_deref(), Some("logo.png"));
+    }
+
+    #[test]
+    fn decodes_svg_icons() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#ff0000"/></svg>"##;
+        let img = decode_icon(svg).unwrap();
+        assert_eq!(img.size, [96, 96]);
+        assert_eq!(img.pixels[0], egui::Color32::RED);
+        assert!(decode_icon(b"not an image").is_none());
     }
 
     #[test]

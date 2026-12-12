@@ -250,6 +250,8 @@ struct NebulaApp {
     mod_results: Vec<modrinth::ProjectHit>,
     mod_searching: bool,
     installed_mods: Vec<modrinth::ModEntry>,
+    installed_packs: Vec<modrinth::ModEntry>,
+    browse_packs: bool,
     updates: Vec<(String, modrinth::UpdateInfo)>,
     checking_updates: bool,
 
@@ -452,6 +454,8 @@ impl NebulaApp {
             mod_results: Vec::new(),
             mod_searching: false,
             installed_mods: Vec::new(),
+            installed_packs: Vec::new(),
+            browse_packs: false,
             updates: Vec::new(),
             checking_updates: false,
             loaders: vec![
@@ -553,6 +557,12 @@ impl NebulaApp {
         self.installed_mods = match self.mods_target() {
             Some((dir, _, _)) => launch::instance_dir(&dir)
                 .map(|path| modrinth::installed_entries(&path))
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        self.installed_packs = match self.mods_target() {
+            Some((dir, _, _)) => launch::instance_dir(&dir)
+                .map(|path| modrinth::load_pack_manifest(&path).mods)
                 .unwrap_or_default(),
             None => Vec::new(),
         };

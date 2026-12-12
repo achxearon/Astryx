@@ -50,7 +50,8 @@ impl NebulaApp {
                 match res {
                     Ok(hits) => {
                         if self.page == Page::Mods {
-                            self.status = format!("Found {} mods.", hits.len());
+                            let noun = if self.browse_packs { "resource packs" } else { "mods" };
+                            self.status = format!("Found {} {noun}.", hits.len());
                         } else {
                             self.status.clear();
                         }
@@ -98,6 +99,11 @@ impl NebulaApp {
                             .ok()
                             .map(|m| m.starts_with("Imported modpack"))
                             .unwrap_or(false);
+                        let is_pack = res
+                            .as_ref()
+                            .ok()
+                            .map(|m| m.starts_with("Resource pack installed"))
+                            .unwrap_or(false);
                         let is_launched = res
                             .as_ref()
                             .ok()
@@ -144,7 +150,7 @@ impl NebulaApp {
                         } else {
                             self.instances = scan_instances();
                         }
-                        if is_launched && self.page == Page::Mods {
+                        if (is_launched || is_pack) && self.page == Page::Mods {
                             self.refresh_mods();
                         }
                     }

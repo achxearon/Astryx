@@ -14,6 +14,7 @@ use crate::modrinth::{self, ModEntry, ProjectHit};
 const API: &str = "https://api.curseforge.com/v1";
 const GAME_MINECRAFT: u32 = 432;
 const CLASS_MODS: u32 = 6;
+const CLASS_RESOURCE_PACKS: u32 = 12;
 pub const ID_PREFIX: &str = "cf:";
 
 #[derive(Deserialize)]
@@ -129,10 +130,26 @@ pub fn search(
     loader: &str,
     limit: u32,
 ) -> Result<Vec<ProjectHit>> {
+    search_class(key, CLASS_MODS, query, game_version, loader, limit)
+}
+
+/// Searches resource packs. They are not tied to a loader.
+pub fn search_packs(key: &str, query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
+    search_class(key, CLASS_RESOURCE_PACKS, query, game_version, "Vanilla", limit)
+}
+
+fn search_class(
+    key: &str,
+    class_id: u32,
+    query: &str,
+    game_version: &str,
+    loader: &str,
+    limit: u32,
+) -> Result<Vec<ProjectHit>> {
     let client = client(key)?;
     let mut q: Vec<(&str, String)> = vec![
         ("gameId", GAME_MINECRAFT.to_string()),
-        ("classId", CLASS_MODS.to_string()),
+        ("classId", class_id.to_string()),
         ("searchFilter", query.to_string()),
         ("gameVersion", game_version.to_string()),
         ("sortField", "2".to_string()),
@@ -270,4 +287,43 @@ pub fn install_with_dependencies(
         .sort_by_key(|a| a.name.to_lowercase());
     modrinth::save_manifest_pub(instance, &manifest)?;
     Ok(installed)
+}
+
+/// Installs the newest compatible file of a resource pack into `resourcepacks/`.
+pub fn install_pack(
+    key: &str,
+    project_id: &str,
+    title: &str,
+    game_version: &str,
+    instance: &Path,
+    progress: &Mutex<String>,
+) -> Result<ModEntry> {
+    let id: u64 = project_id
+        .strip_prefix(ID_PREFIX)
+        .unwrap_or(project_id)
+        .parse()
+        .context("invalid CurseForge project id")?;
+    let client = client(key)?;
+    let file = latest_file(&client, id, game_version, "Vanilla")?;
+    let Some(url) = file.download_url.clone().filter(|u| !u.is_empty()) else {
+        bail!("{title}: the author disabled downloads outside CurseForge. Install it manually.");
+    };
+    modrinth::set_progress_pub(progress, format!("Installing {title}..."));
+    let dir = instance.join("resourcepacks");
+    fs::create_dir_all(&dir).context("failed to create the resourcepacks folder")?;
+    let sha1 = file.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.clone());
+    launch::download_verified(&url, &dir.join(&file.file_name), sha1.as_deref(), file.file_length)
+        .with_context(|| format!("failed to install {title}"))?;
+    let entry = ModEntry {
+        project_id: format!("{ID_PREFIX}{id}"),
+        version_id: file.id.to_string(),
+        version_number: file.display_name.clone(),
+        file: file.file_name.clone(),
+        name: title.to_string(),
+        explicit: true,
+    };
+    if let Some(old) = modrinth::record_pack(instance, entry.clone())? {
+        let _ = fs::remove_file(dir.join(old));
+    }
+    Ok(entry)
 }

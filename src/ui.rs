@@ -916,6 +916,29 @@ impl NebulaApp {
         }
         ui.add_space(12.0);
 
+        let is_vanilla = target
+            .as_ref()
+            .map(|(_, _, loader)| loader == "Vanilla")
+            .unwrap_or(false);
+        if is_vanilla {
+            egui::Frame::none()
+                .fill(CARD)
+                .stroke(Stroke::new(1.0_f32, ACCENT_DIM))
+                .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(
+                            "This instance is Vanilla, so mods can't be installed. Create a Fabric, \
+                             Quilt, NeoForge or Forge instance in New instance, or switch with Change instance.",
+                        )
+                        .color(TEXT)
+                        .size(13.0),
+                    );
+                });
+            ui.add_space(10.0);
+        }
+
         // Nothing searched yet: load the most popular mods for this instance.
         if self.mod_query.trim().is_empty() && !self.mod_searching {
             if let Some((dir, _, loader)) = &target {
@@ -953,97 +976,113 @@ impl NebulaApp {
         );
         ui.add_space(8.0);
 
-        let can_install = target
-            .as_ref()
-            .map(|(_, _, loader)| loader != "Vanilla")
-            .unwrap_or(false)
-            && !self.is_any_launch_active();
+        let can_install = target.is_some() && !is_vanilla && !self.is_any_launch_active();
+        let disabled_reason = if target.is_none() {
+            "Create an instance first."
+        } else if is_vanilla {
+            "Vanilla instances can't load mods. Use a Fabric, Quilt, NeoForge or Forge instance."
+        } else {
+            "Wait for the running game or install to finish."
+        };
         let mut install: Option<(String, String)> = None;
         let results = self.mod_results.clone();
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let count = results.len();
-            for (i, hit) in results.iter().enumerate() {
-                let installed = self
-                    .installed_mods
-                    .iter()
-                    .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
-                let row = egui::Frame::none()
-                    .inner_margin(egui::Margin::symmetric(18.0, 12.0))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let (icon_rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                            let icon_tex = hit
-                                .icon_url
-                                .as_deref()
-                                .and_then(|u| self.mod_icons.get_url(u, ctx));
-                            match icon_tex {
-                                Some(t) => egui::Image::new(egui::load::SizedTexture::new(
-                                    t.id(),
-                                    t.size_vec2(),
-                                ))
-                                .rounding(Rounding::ZERO)
-                                .paint_at(ui, icon_rect),
-                                None => {
-                                    ui.painter().rect_filled(
-                                        icon_rect,
-                                        Rounding::ZERO,
-                                        Color32::from_rgb(34, 30, 52),
-                                    );
-                                    ui.painter().text(
-                                        icon_rect.center(),
-                                        Align2::CENTER_CENTER,
-                                        hit.title
-                                            .chars()
-                                            .next()
-                                            .map(|c| c.to_uppercase().to_string())
-                                            .unwrap_or_default(),
-                                        FontId::proportional(18.0),
-                                        ACCENT,
-                                    );
-                                }
-                            }
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&hit.title).size(15.0));
-                                let mut description = hit.description.clone();
-                                if description.chars().count() > 90 {
-                                    description = description.chars().take(90).collect::<String>() + "…";
-                                }
-                                ui.label(RichText::new(description).color(MUTED).size(13.0));
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
+
+        const COLS: usize = 3;
+        const GAP: f32 = 14.0;
+        const MARGIN: f32 = 14.0;
+        const CARD_H: f32 = 164.0;
+        const BTN_H: f32 = 34.0;
+        let col_w = ((ui.available_width() - GAP * (COLS as f32 - 1.0)) / COLS as f32).floor();
+        let inner_w = col_w - MARGIN * 2.0 - 2.0;
+        let top_h = CARD_H - MARGIN * 2.0 - 2.0 - BTN_H - 8.0;
+        ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
+
+        for row in results.chunks(COLS) {
+            ui.horizontal_top(|ui| {
+                for hit in row {
+                    let installed = self
+                        .installed_mods
+                        .iter()
+                        .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
+                    egui::Frame::none()
+                        .fill(CARD)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .inner_margin(egui::Margin::same(MARGIN))
+                        .show(ui, |ui| {
+                            ui.set_width(inner_w);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(inner_w, top_h),
+                                egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
-                                    if installed {
-                                        ui.add_enabled(
-                                            false,
-                                            ghost_button("Installed").min_size(Vec2::new(96.0, 38.0)),
+                                    ui.set_width(inner_w);
+                                    ui.set_height(top_h);
+                                    ui.horizontal(|ui| {
+                                        let (icon_rect, _) =
+                                            ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                                        let icon_tex = hit
+                                            .icon_url
+                                            .as_deref()
+                                            .and_then(|u| self.mod_icons.get_url(u, ctx));
+                                        match icon_tex {
+                                            Some(t) => egui::Image::new(egui::load::SizedTexture::new(
+                                                t.id(),
+                                                t.size_vec2(),
+                                            ))
+                                            .rounding(Rounding::ZERO)
+                                            .paint_at(ui, icon_rect),
+                                            None => {
+                                                ui.painter().rect_filled(
+                                                    icon_rect,
+                                                    Rounding::ZERO,
+                                                    Color32::from_rgb(34, 30, 52),
+                                                );
+                                                ui.painter().text(
+                                                    icon_rect.center(),
+                                                    Align2::CENTER_CENTER,
+                                                    hit.title
+                                                        .chars()
+                                                        .next()
+                                                        .map(|c| c.to_uppercase().to_string())
+                                                        .unwrap_or_default(),
+                                                    FontId::proportional(18.0),
+                                                    ACCENT,
+                                                );
+                                            }
+                                        }
+                                        ui.add(
+                                            egui::Label::new(RichText::new(&hit.title).size(15.0))
+                                                .truncate(),
                                         );
-                                    } else if ui
-                                        .add_enabled(
-                                            can_install,
-                                            primary_button("Install")
-                                                .min_size(Vec2::new(96.0, 38.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        install =
-                                            Some((hit.project_id.clone(), hit.title.clone()));
+                                    });
+                                    ui.add_space(4.0);
+                                    let mut description = hit.description.clone();
+                                    if description.chars().count() > 60 {
+                                        description =
+                                            description.chars().take(60).collect::<String>() + "…";
                                     }
+                                    ui.label(RichText::new(description).color(MUTED).size(12.5));
                                 },
                             );
+                            ui.add_space(8.0);
+                            if installed {
+                                ui.add_enabled(
+                                    false,
+                                    ghost_button("Installed").min_size(Vec2::new(inner_w, BTN_H)),
+                                );
+                            } else if ui
+                                .add_enabled(
+                                    can_install,
+                                    primary_button("Install").min_size(Vec2::new(inner_w, BTN_H)),
+                                )
+                                .on_disabled_hover_text(disabled_reason)
+                                .clicked()
+                            {
+                                install = Some((hit.project_id.clone(), hit.title.clone()));
+                            }
                         });
-                    });
-                if i + 1 < count {
-                    let r = row.response.rect;
-                    ui.painter()
-                        .hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, BORDER));
                 }
-            }
-        });
+            });
+        }
         if let Some((project_id, title)) = install {
             self.start_mod_install(project_id, title, ctx.clone());
         }

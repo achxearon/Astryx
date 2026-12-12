@@ -388,18 +388,6 @@ impl NebulaApp {
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             painter.image(t.id(), screen, uv, Color32::WHITE);
         }
-        let step = 28.0;
-        let dot = Color32::from_white_alpha(48);
-        let mut y = screen.top() + step / 2.0;
-        while y < screen.bottom() {
-            let mut x = screen.left() + step / 2.0;
-            while x < screen.right() {
-                let c = egui::pos2(x.round(), y.round());
-                painter.rect_filled(Rect::from_center_size(c, Vec2::splat(0.7)), Rounding::ZERO, dot);
-                x += step;
-            }
-            y += step;
-        }
     }
 
     pub(super) fn ensure_topo(&mut self, ctx: &egui::Context) {
@@ -2039,7 +2027,7 @@ impl NebulaApp {
         });
 
         ui.add_space(16.0);
-        setting_toggle(ui, "Background glow and dot grid", &mut self.config.show_background);
+        setting_toggle(ui, "Background glow", &mut self.config.show_background);
         ui.add_space(6.0);
         setting_toggle(ui, "Minecraft version cover art", &mut self.config.show_cover_art);
         ui.add_space(12.0);

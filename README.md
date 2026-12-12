@@ -17,6 +17,14 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-a78bfa?style=flat-square&labelColor=0a0a0c">
 </p>
 
+## Preview
+
+<img src="assets/screenshots/home.jpg" alt="Home page with the last played instance and library" width="100%">
+
+| Modrinth | CurseForge | Settings |
+|---|---|---|
+| <img src="assets/screenshots/modrinth.jpg" alt="Browsing Modrinth mods" width="100%"> | <img src="assets/screenshots/curseforge.jpg" alt="Browsing CurseForge mods" width="100%"> | <img src="assets/screenshots/settings.jpg" alt="Settings page" width="100%"> |
+
 ## Features
 
 - **Accounts:** multiple Microsoft accounts and offline accounts, switched from the right-click account menu. Offline accounts work in singleplayer and on offline-mode servers only.

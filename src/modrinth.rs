@@ -8,7 +8,50 @@ use std::sync::Mutex;
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const MANIFEST_FILE: &str = "nebula-mods.json";
-const PACKS_MANIFEST_FILE: &str = "nebula-resourcepacks.json";
+
+/// Pack types that live in their own folder and are not tied to a loader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackKind {
+    Resource,
+    Shader,
+}
+
+impl PackKind {
+    pub fn dir(self) -> &'static str {
+        match self {
+            PackKind::Resource => "resourcepacks",
+            PackKind::Shader => "shaderpacks",
+        }
+    }
+
+    pub fn plural(self) -> &'static str {
+        match self {
+            PackKind::Resource => "resource packs",
+            PackKind::Shader => "shader packs",
+        }
+    }
+
+    pub fn singular(self) -> &'static str {
+        match self {
+            PackKind::Resource => "Resource pack",
+            PackKind::Shader => "Shader pack",
+        }
+    }
+
+    fn project_type(self) -> &'static str {
+        match self {
+            PackKind::Resource => "resourcepack",
+            PackKind::Shader => "shader",
+        }
+    }
+
+    fn manifest_file(self) -> &'static str {
+        match self {
+            PackKind::Resource => "nebula-resourcepacks.json",
+            PackKind::Shader => "nebula-shaderpacks.json",
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct SearchResponse {
@@ -144,9 +187,9 @@ pub fn search(
     search_type("mod", query, game_version, loader_facet(loader), limit)
 }
 
-/// Resource packs are not tied to a loader, so Vanilla instances can use them too.
-pub fn search_packs(query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
-    search_type("resourcepack", query, game_version, None, limit)
+/// Packs are not tied to a loader, so Vanilla instances can use them too.
+pub fn search_packs(kind: PackKind, query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
+    search_type(kind.project_type(), query, game_version, None, limit)
 }
 
 fn search_type(
@@ -274,21 +317,21 @@ pub fn load_manifest(instance: &Path) -> ModManifest {
     read_manifest(manifest_path(instance))
 }
 
-/// Resource packs installed through Nebula (kept apart from the mod manifest).
-pub fn load_pack_manifest(instance: &Path) -> ModManifest {
-    read_manifest(instance.join(PACKS_MANIFEST_FILE))
+/// Packs installed through Nebula (kept apart from the mod manifest).
+pub fn load_pack_manifest(kind: PackKind, instance: &Path) -> ModManifest {
+    read_manifest(instance.join(kind.manifest_file()))
 }
 
-pub fn save_pack_manifest(instance: &Path, manifest: &ModManifest) -> Result<()> {
+pub fn save_pack_manifest(kind: PackKind, instance: &Path, manifest: &ModManifest) -> Result<()> {
     let text = serde_json::to_string_pretty(manifest).context("failed to encode pack manifest")?;
-    fs::write(instance.join(PACKS_MANIFEST_FILE), text).context("failed to write pack manifest")
+    fs::write(instance.join(kind.manifest_file()), text).context("failed to write pack manifest")
 }
 
 /// Records a pack in the manifest, replacing an older install of the same project.
 /// Returns the file name of the replaced pack when it differs from the new one.
-pub fn record_pack(instance: &Path, entry: ModEntry) -> Result<Option<String>> {
+pub fn record_pack(kind: PackKind, instance: &Path, entry: ModEntry) -> Result<Option<String>> {
     let _guard = manifest_guard();
-    let mut manifest = load_pack_manifest(instance);
+    let mut manifest = load_pack_manifest(kind, instance);
     let mut stale = None;
     if let Some(pos) = manifest.mods.iter().position(|m| m.project_id == entry.project_id) {
         let old = manifest.mods.remove(pos);
@@ -298,12 +341,13 @@ pub fn record_pack(instance: &Path, entry: ModEntry) -> Result<Option<String>> {
     }
     manifest.mods.push(entry);
     manifest.mods.sort_by_key(|a| a.name.to_lowercase());
-    save_pack_manifest(instance, &manifest)?;
+    save_pack_manifest(kind, instance, &manifest)?;
     Ok(stale)
 }
 
-/// Installs the newest compatible version of a resource pack into `resourcepacks/`.
+/// Installs the newest compatible version of a pack into its folder.
 pub fn install_pack(
+    kind: PackKind,
     project_id: &str,
     title: &str,
     game_version: &str,
@@ -314,7 +358,7 @@ pub fn install_pack(
     let version = latest_compatible(project_id, game_version, "Vanilla")?;
     let file = primary_file(&version)?.clone();
     set_progress(progress, format!("Installing {title}..."));
-    let dir = instance.join("resourcepacks");
+    let dir = instance.join(kind.dir());
     download(&client, &file, &dir)?;
     let entry = ModEntry {
         project_id: project_id.to_string(),
@@ -324,7 +368,7 @@ pub fn install_pack(
         name: title.to_string(),
         explicit: true,
     };
-    if let Some(old) = record_pack(instance, entry.clone())? {
+    if let Some(old) = record_pack(kind, instance, entry.clone())? {
         let _ = fs::remove_file(dir.join(old));
     }
     Ok(entry)
@@ -644,11 +688,12 @@ mod tests {
             explicit: true,
             ..Default::default()
         };
-        assert_eq!(record_pack(&dir, entry("pack-1.zip")).expect("first"), None);
-        assert_eq!(record_pack(&dir, entry("pack-1.zip")).expect("same"), None);
-        let stale = record_pack(&dir, entry("pack-2.zip")).expect("second");
+        assert_eq!(record_pack(PackKind::Resource, &dir, entry("pack-1.zip")).expect("first"), None);
+        assert_eq!(record_pack(PackKind::Resource, &dir, entry("pack-1.zip")).expect("same"), None);
+        let stale = record_pack(PackKind::Resource, &dir, entry("pack-2.zip")).expect("second");
         assert_eq!(stale.as_deref(), Some("pack-1.zip"));
-        let manifest = load_pack_manifest(&dir);
+        let manifest = load_pack_manifest(PackKind::Resource, &dir);
+        assert!(load_pack_manifest(PackKind::Shader, &dir).mods.is_empty(), "kinds must stay separate");
         assert_eq!(manifest.mods.len(), 1);
         assert_eq!(manifest.mods[0].file, "pack-2.zip");
         assert!(load_manifest(&dir).mods.is_empty(), "mod manifest must stay separate");

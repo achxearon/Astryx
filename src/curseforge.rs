@@ -15,6 +15,7 @@ const API: &str = "https://api.curseforge.com/v1";
 const GAME_MINECRAFT: u32 = 432;
 const CLASS_MODS: u32 = 6;
 const CLASS_RESOURCE_PACKS: u32 = 12;
+const CLASS_SHADERS: u32 = 6552;
 pub const ID_PREFIX: &str = "cf:";
 
 #[derive(Deserialize)]
@@ -133,9 +134,22 @@ pub fn search(
     search_class(key, CLASS_MODS, query, game_version, loader, limit)
 }
 
-/// Searches resource packs. They are not tied to a loader.
-pub fn search_packs(key: &str, query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
-    search_class(key, CLASS_RESOURCE_PACKS, query, game_version, "Vanilla", limit)
+fn pack_class(kind: modrinth::PackKind) -> u32 {
+    match kind {
+        modrinth::PackKind::Resource => CLASS_RESOURCE_PACKS,
+        modrinth::PackKind::Shader => CLASS_SHADERS,
+    }
+}
+
+/// Searches packs. They are not tied to a loader.
+pub fn search_packs(
+    kind: modrinth::PackKind,
+    key: &str,
+    query: &str,
+    game_version: &str,
+    limit: u32,
+) -> Result<Vec<ProjectHit>> {
+    search_class(key, pack_class(kind), query, game_version, "Vanilla", limit)
 }
 
 fn search_class(
@@ -288,8 +302,9 @@ pub fn install_with_dependencies(
     Ok(installed)
 }
 
-/// Installs the newest compatible file of a resource pack into `resourcepacks/`.
+/// Installs the newest compatible file of a pack into its folder.
 pub fn install_pack(
+    kind: modrinth::PackKind,
     key: &str,
     project_id: &str,
     title: &str,
@@ -308,8 +323,8 @@ pub fn install_pack(
         bail!("{title}: the author disabled downloads outside CurseForge. Install it manually.");
     };
     modrinth::set_progress_pub(progress, format!("Installing {title}..."));
-    let dir = instance.join("resourcepacks");
-    fs::create_dir_all(&dir).context("failed to create the resourcepacks folder")?;
+    let dir = instance.join(kind.dir());
+    fs::create_dir_all(&dir).context("failed to create the pack folder")?;
     let sha1 = file.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.clone());
     launch::download_verified(&url, &dir.join(&file.file_name), sha1.as_deref(), file.file_length)
         .with_context(|| format!("failed to install {title}"))?;
@@ -321,7 +336,7 @@ pub fn install_pack(
         name: title.to_string(),
         explicit: true,
     };
-    if let Some(old) = modrinth::record_pack(instance, entry.clone())? {
+    if let Some(old) = modrinth::record_pack(kind, instance, entry.clone())? {
         let _ = fs::remove_file(dir.join(old));
     }
     Ok(entry)

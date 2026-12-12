@@ -17,15 +17,15 @@ impl NebulaApp {
         }
         let packs = self.browse_packs;
         self.mod_searching = true;
-        self.status = if packs { "Searching resource packs..." } else { "Searching mods..." }.to_string();
+        self.status = format!("Searching {}...", packs.map_or("mods", |k| k.plural()));
         let (tx, rx) = mpsc::channel();
         self.mod_rx = Some(rx);
         thread::spawn(move || {
             let res = match (packs, use_cf) {
-                (true, true) => curseforge::search_packs(&cf_key, &query, &version, 20),
-                (true, false) => modrinth::search_packs(&query, &version, 20),
-                (false, true) => curseforge::search(&cf_key, &query, &version, &loader, 20),
-                (false, false) => modrinth::search(&query, &version, &loader, 20),
+                (Some(kind), true) => curseforge::search_packs(kind, &cf_key, &query, &version, 20),
+                (Some(kind), false) => modrinth::search_packs(kind, &query, &version, 20),
+                (None, true) => curseforge::search(&cf_key, &query, &version, &loader, 20),
+                (None, false) => modrinth::search(&query, &version, &loader, 20),
             };
             let _ = tx.send(res);
             ctx.request_repaint();
@@ -37,7 +37,7 @@ impl NebulaApp {
             return;
         };
         let packs = self.browse_packs;
-        if !packs && loader == "Vanilla" {
+        if packs.is_none() && loader == "Vanilla" {
             self.status = "Choose Fabric, Quilt, NeoForge or Forge to install mods.".to_string();
             return;
         }
@@ -61,7 +61,7 @@ impl NebulaApp {
             name,
             mc_version: version.clone(),
             kind: LaunchKind::Install,
-            status: if packs { "Installing resource pack..." } else { "Installing mod..." }.to_string(),
+            status: format!("Installing {}...", packs.map_or("mod".to_string(), |k| k.singular().to_lowercase())),
             progress: String::new(),
             failed: None,
             cancelled: false,
@@ -77,11 +77,11 @@ impl NebulaApp {
         let cf_key = self.config.cf_key();
         thread::spawn(move || {
             let res = (|| -> Result<String> {
-                let installed = if packs {
+                let installed = if let Some(kind) = packs {
                     vec![if project_id.starts_with(curseforge::ID_PREFIX) {
-                        curseforge::install_pack(&cf_key, &project_id, &title, &version, &instance, &progress)?
+                        curseforge::install_pack(kind, &cf_key, &project_id, &title, &version, &instance, &progress)?
                     } else {
-                        modrinth::install_pack(&project_id, &title, &version, &instance, &progress)?
+                        modrinth::install_pack(kind, &project_id, &title, &version, &instance, &progress)?
                     }]
                 } else if project_id.starts_with(curseforge::ID_PREFIX) {
                     curseforge::install_with_dependencies(
@@ -110,7 +110,7 @@ impl NebulaApp {
                     .join(", ");
                 Ok(format!(
                     "{}: {names}",
-                    if packs { "Resource pack installed" } else { "Mods installed" }
+                    packs.map_or("Mods installed".to_string(), |k| format!("{} installed", k.singular()))
                 ))
             })();
             let _ = tx.send((launch_id, LaunchEvent::Done(res)));

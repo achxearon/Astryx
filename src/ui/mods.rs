@@ -4,10 +4,14 @@ impl NebulaApp {
     // ----- Browse mods -------------------------------------------------
 
     pub(crate) fn mods_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        page_title(ui, if self.browse_packs { "Browse resource packs" } else { "Browse mods" });
+        page_title(ui, &format!("Browse {}", self.browse_packs.map_or("mods", |k| k.plural())));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            for (label, packs) in [("Mods", false), ("Resource packs", true)] {
+            for (label, packs) in [
+                ("Mods", None),
+                ("Resource packs", Some(modrinth::PackKind::Resource)),
+                ("Shader packs", Some(modrinth::PackKind::Shader)),
+            ] {
                 if pill(ui, label, self.browse_packs == packs).clicked() && self.browse_packs != packs {
                     self.browse_packs = packs;
                     self.mod_results.clear();
@@ -24,7 +28,7 @@ impl NebulaApp {
             let right = 250.0;
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.mod_query)
-                    .hint_text(if self.browse_packs { "Search resource packs" } else { "Search mods" })
+                    .hint_text(format!("Search {}", self.browse_packs.map_or("mods", |k| k.plural())))
                     .margin(Vec2::new(14.0, 12.0))
                     .desired_width((ui.available_width() - right).max(160.0)),
             );
@@ -97,8 +101,8 @@ impl NebulaApp {
         }
         ui.add_space(12.0);
 
-        // Resource packs work on any instance; only mods need a loader.
-        let is_vanilla = !self.browse_packs
+        // Packs work on any instance; only mods need a loader.
+        let is_vanilla = self.browse_packs.is_none()
             && target
                 .as_ref()
                 .map(|(_, _, loader)| loader == "Vanilla")
@@ -129,9 +133,9 @@ impl NebulaApp {
                     "{dir}|{}|{}|{}",
                     self.mod_curseforge,
                     self.config.cf_key().is_empty(),
-                    self.browse_packs
+                    self.browse_packs.map_or("mods", |k| k.dir())
                 );
-                if self.mod_rec_key != key && (self.browse_packs || loader != "Vanilla") {
+                if self.mod_rec_key != key && (self.browse_packs.is_some() || loader != "Vanilla") {
                     self.mod_rec_key = key;
                     if !(self.mod_curseforge && self.config.cf_key().is_empty()) {
                         self.start_mod_search(ctx.clone());
@@ -145,10 +149,12 @@ impl NebulaApp {
                     "Loading mods..."
                 } else if self.mod_curseforge && self.config.cf_key().is_empty() {
                     "Add your CurseForge API key in Settings to browse CurseForge."
-                } else if self.browse_packs {
-                    "No resource packs found."
                 } else {
-                    "No mods found."
+                    match self.browse_packs {
+                        Some(modrinth::PackKind::Resource) => "No resource packs found.",
+                        Some(modrinth::PackKind::Shader) => "No shader packs found.",
+                        None => "No mods found.",
+                    }
                 })
                 .color(MUTED)
                 .size(13.0),
@@ -190,7 +196,11 @@ impl NebulaApp {
         for (row_i, row) in results.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
                 for hit in row {
-                    let known = if self.browse_packs { &self.installed_packs } else { &self.installed_mods };
+                    let known = match self.browse_packs {
+                        Some(modrinth::PackKind::Resource) => &self.installed_packs,
+                        Some(modrinth::PackKind::Shader) => &self.installed_shaders,
+                        None => &self.installed_mods,
+                    };
                     let installed = known
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);

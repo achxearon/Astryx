@@ -299,14 +299,6 @@ pub fn remove_account(uuid: &str) -> Result<()> {
     write_store(&store)
 }
 
-/// Removes the active account.
-pub fn clear_session() -> Result<()> {
-    match load_session()? {
-        Some(session) => remove_account(&session.uuid),
-        None => Ok(()),
-    }
-}
-
 /// Same uuid vanilla servers give an offline-mode player (undashed).
 pub fn offline_uuid(name: &str) -> String {
     use md5::{Digest, Md5};

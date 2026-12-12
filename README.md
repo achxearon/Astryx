@@ -44,7 +44,8 @@ Nebula checks for new releases when it starts. When one is available, an **Updat
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.
 - **Java:** picks the Java version each Minecraft version needs. If none is installed, Nebula downloads a Temurin JRE for you.
 - **Mods:** a grid of mod cards with icons, names and versions read from each jar. Enable, disable, remove and check for updates.
-- **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically.
+- **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically. Several installs can run at the same time.
+- **Resource packs:** browse and install resource packs from Modrinth and CurseForge into any instance, including Vanilla.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
 - **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. Can be turned off in Settings.
 - **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
@@ -65,6 +66,25 @@ Cover art for recent Minecraft versions is bundled in the app, so it works offli
 ## Data
 
 On first launch Nebula asks where to store its data. The default on Linux is `~/.local/share/nebula`. Set `NEBULA_DATA_DIR` to override it.
+
+## Security
+
+Nebula is open source, and every release is built from this repository by GitHub Actions (see [`release.yml`](.github/workflows/release.yml)). Static scanners can flag the launcher because it starts Java to run Minecraft and `xdg-open` to open folders. Both are normal for a launcher.
+
+The `v0.1.4` release files were scanned with VirusTotal. The SHA-256 hash identifies the exact file that was scanned.
+
+| File | Result | Report |
+|---|---|---|
+| `Nebula-x86_64.AppImage` | 0 / 64 | [VirusTotal](https://www.virustotal.com/gui/file/7e6ac4fa6b81cbf79b92468059f54dec6df12e3b81a28b59b8956233edfc5c52) |
+| `Nebula-windows-x86_64.exe` | 0 / 69 | [VirusTotal](https://www.virustotal.com/gui/file/331566fd3dc6741d4defe48463033772513401c260cd517a8836191dec288334) |
+
+Check a download against its hash:
+
+```bash
+sha256sum Nebula-x86_64.AppImage
+```
+
+A clean scan is not a guarantee of safety. Read the source, or build it yourself.
 
 ## License
 

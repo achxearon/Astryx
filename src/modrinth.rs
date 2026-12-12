@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const MANIFEST_FILE: &str = "nebula-mods.json";
@@ -98,11 +97,7 @@ pub struct UpdateInfo {
 }
 
 fn client() -> Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .user_agent(format!("nebula/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .context("failed to build http client")
+    Ok(crate::launch::shared_client().clone())
 }
 
 fn set_progress(progress: &Mutex<String>, msg: String) {
@@ -290,7 +285,7 @@ pub fn installed_entries(instance: &Path) -> Vec<ModEntry> {
     }
     manifest
         .mods
-        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        .sort_by_key(|a| a.name.to_lowercase());
     manifest.mods
 }
 
@@ -419,7 +414,7 @@ pub fn install_with_dependencies(
 
     manifest
         .mods
-        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        .sort_by_key(|a| a.name.to_lowercase());
     save_manifest(instance, &manifest)?;
     Ok(installed)
 }

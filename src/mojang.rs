@@ -30,7 +30,9 @@ pub struct VersionEntry {
 
 impl VersionManifest {
     pub fn fetch() -> Result<Self> {
-        let resp = reqwest::blocking::get(MANIFEST_URL)
+        let resp = crate::launch::shared_client()
+            .get(MANIFEST_URL)
+            .send()
             .context("failed to fetch version manifest")?
             .error_for_status()
             .context("version manifest returned error status")?;

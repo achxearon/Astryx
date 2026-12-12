@@ -14,7 +14,7 @@ pub struct Art {
 
 /// Maps a Minecraft version to a background image name.
 pub fn key_for(v: &str) -> &'static str {
-    let n: Vec<u32> = v.split(|c| c == '.' || c == '-').map_while(|p| p.parse().ok()).collect();
+    let n: Vec<u32> = v.split(['.', '-']).map_while(|p| p.parse().ok()).collect();
     let (a, b, c) = (
         n.first().copied().unwrap_or(0),
         n.get(1).copied().unwrap_or(0),

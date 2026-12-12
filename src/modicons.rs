@@ -118,11 +118,9 @@ impl ModIcons {
 }
 
 fn fetch_icon(url: &str) -> Option<egui::ColorImage> {
-    let bytes = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .ok()?
+    let bytes = crate::launch::shared_client()
         .get(url)
+        .timeout(std::time::Duration::from_secs(20))
         .send()
         .ok()?
         .error_for_status()

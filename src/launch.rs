@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use crate::mojang;
 
@@ -147,12 +148,29 @@ pub fn libraries_dir() -> Result<PathBuf> {
     Ok(data_dir()?.join("libraries"))
 }
 
+/// One pooled HTTP client for all downloads, so connections and TLS sessions
+/// are reused instead of rebuilt for every file.
+pub(crate) fn shared_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .user_agent(concat!("Nebula/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
+            .pool_max_idle_per_host(16)
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new())
+    })
+}
+
 pub fn fetch_version_json(entry: &mojang::VersionEntry) -> Result<Value> {
     fetch_json_url(&entry.url)
 }
 
 pub fn fetch_json_url(url: &str) -> Result<Value> {
-    let resp = reqwest::blocking::get(url)
+    let resp = shared_client()
+        .get(url)
+        .send()
         .context("failed to fetch version metadata")?
         .error_for_status()
         .context("version metadata returned an error")?;
@@ -249,7 +267,9 @@ pub(crate) fn download_verified(
     for attempt in 1..=3u64 {
         match fetch_checked(url, sha1, size) {
             Ok(bytes) => {
-                let tmp = dest.with_extension("part");
+                let mut tmp_name = dest.as_os_str().to_owned();
+                tmp_name.push(".part");
+                let tmp = PathBuf::from(tmp_name);
                 fs::write(&tmp, &bytes)
                     .with_context(|| format!("failed to write {name}"))?;
                 fs::rename(&tmp, dest).with_context(|| format!("failed to save {name}"))?;
@@ -258,7 +278,7 @@ pub(crate) fn download_verified(
             Err(e) => {
                 last_err = Some(e);
                 if attempt < 3 {
-                    std::thread::sleep(std::time::Duration::from_millis(500 * attempt));
+                    std::thread::sleep(Duration::from_millis(500 * attempt));
                 }
             }
         }
@@ -269,7 +289,9 @@ pub(crate) fn download_verified(
 }
 
 fn fetch_checked(url: &str, sha1: Option<&str>, size: Option<u64>) -> Result<Vec<u8>> {
-    let bytes = reqwest::blocking::get(url)
+    let bytes = shared_client()
+        .get(url)
+        .send()
         .with_context(|| format!("request failed: {url}"))?
         .error_for_status()
         .with_context(|| format!("server returned an error: {url}"))?
@@ -413,43 +435,69 @@ pub fn install_into(
         })
         .collect();
     let total_assets = hashes.len();
-    let done = Arc::new(Mutex::new(0usize));
-    let chunk_size = (total_assets / 4).max(1);
-    let mut handles = Vec::new();
-    for chunk in hashes.chunks(chunk_size) {
-        let chunk = chunk.to_vec();
+    let hashes = Arc::new(hashes);
+    let next = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(0));
+    let failed = Arc::new(AtomicBool::new(false));
+    let workers = 16.min(total_assets.max(1));
+    let mut handles = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let hashes = hashes.clone();
         let assets_dir = assets_dir.clone();
         let progress = progress.clone();
+        let next = next.clone();
         let done = done.clone();
+        let failed = failed.clone();
         let cancel = cancel.clone();
         handles.push(std::thread::spawn(move || -> Result<()> {
-            for (hash, size) in chunk {
+            loop {
+                if failed.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
                 if cancel.load(Ordering::Relaxed) {
+                    failed.store(true, Ordering::Relaxed);
                     bail!("install cancelled");
                 }
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((hash, size)) = hashes.get(i) else {
+                    return Ok(());
+                };
                 if hash.len() < 2 {
                     continue;
                 }
                 let prefix = &hash[0..2];
                 let url = format!("https://resources.download.minecraft.net/{prefix}/{hash}");
-                let dest = assets_dir.join("objects").join(prefix).join(&hash);
-                let size = if size > 0 { Some(size) } else { None };
-                download_verified(&url, &dest, Some(&hash), size)?;
-                let mut d = match done.lock() {
-                    Ok(d) => d,
-                    Err(_) => continue,
-                };
-                *d += 1;
-                if *d % 100 == 0 {
-                    set_progress(&progress, format!("Assets {}/{}...", *d, total_assets));
+                let dest = assets_dir.join("objects").join(prefix).join(hash);
+                let size = if *size > 0 { Some(*size) } else { None };
+                if let Err(e) = download_verified(&url, &dest, Some(hash), size) {
+                    failed.store(true, Ordering::Relaxed);
+                    return Err(e);
+                }
+                let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if d.is_multiple_of(100) {
+                    set_progress(&progress, format!("Assets {d}/{total_assets}..."));
                 }
             }
-            Ok(())
         }));
     }
+    let mut first_err: Option<anyhow::Error> = None;
     for h in handles {
-        h.join()
-            .map_err(|_| anyhow::anyhow!("asset download thread panicked"))??;
+        match h.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+            Err(_) => {
+                if first_err.is_none() {
+                    first_err = Some(anyhow::anyhow!("asset download thread panicked"));
+                }
+            }
+        }
+    }
+    if let Some(e) = first_err {
+        return Err(e);
     }
 
     set_progress(&progress, "Install complete.".to_string());

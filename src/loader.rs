@@ -558,7 +558,7 @@ fn lib_key(name: &str) -> String {
 fn merge_libraries(base: Vec<Value>, extra: Vec<Value>) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
-    for lib in base.into_iter().chain(extra.into_iter()) {
+    for lib in base.into_iter().chain(extra) {
         let name = lib.get("name").and_then(Value::as_str).unwrap_or("");
         let key = lib_key(name);
         match index.get(&key) {

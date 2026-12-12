@@ -255,6 +255,8 @@ struct NebulaApp {
     session: Option<auth::Session>,
     accounts: Vec<auth::Session>,
     accounts_open: bool,
+    intro: bool,
+    intro_start: Option<f64>,
     onboarding: bool,
     onboarding_path: String,
     onboarding_err: String,
@@ -454,6 +456,8 @@ impl NebulaApp {
             session,
             accounts: auth::list_accounts(),
             accounts_open: false,
+            intro: config.show_intro,
+            intro_start: None,
             onboarding: launch::needs_onboarding(),
             onboarding_path: launch::default_data_dir()
                 .map(|p| p.to_string_lossy().to_string())
@@ -608,6 +612,10 @@ impl eframe::App for NebulaApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_appearance(ctx);
         self.paint_ambient(ctx);
+        if self.intro {
+            self.intro_ui(ctx);
+            return;
+        }
         if self.onboarding {
             self.onboarding_ui(ctx);
             return;

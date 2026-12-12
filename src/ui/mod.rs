@@ -5,6 +5,7 @@ use super::*;
 
 mod detail;
 mod home;
+mod intro;
 mod mods;
 mod new_instance;
 mod onboarding;
@@ -39,11 +40,24 @@ pub(super) fn scrim(ui: &egui::Ui, rect: Rect, base: u8) {
     }
 }
 
+/// Pixel-art logo, one char per pixel: w white, l accent, m accent shade, d deep violet.
+const ICON_GRID: [&str; 10] = [
+    "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
+    "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
+];
+
+fn icon_color(ch: u8) -> Option<Color32> {
+    match ch {
+        b'w' => Some(Color32::WHITE),
+        b'l' => Some(accent()),
+        b'm' => Some(accent_dim()),
+        b'd' => Some(Color32::from_rgb(76, 29, 149)),
+        _ => None,
+    }
+}
+
 fn brand_icon(ui: &mut egui::Ui, px: f32) {
-    const G: [&str; 10] = [
-        "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
-        "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
-    ];
+    const G: [&str; 10] = ICON_GRID;
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(px * 10.0), Sense::hover());
     for (y, row) in G.iter().enumerate() {
         for (x, ch) in row.bytes().enumerate() {

@@ -15,6 +15,8 @@ mod settings;
 mod sidebar;
 mod skins;
 pub(crate) use skins::SkinState;
+mod worlds;
+pub(crate) use worlds::WorldState;
 
 // ---------------------------------------------------------------------------
 // Small widgets and helpers

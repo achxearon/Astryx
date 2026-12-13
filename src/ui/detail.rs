@@ -101,6 +101,8 @@ impl NebulaApp {
                 (DetailTab::Mods, "Mods"),
                 (DetailTab::Packs, "Packs"),
                 (DetailTab::Worlds, "Worlds"),
+                (DetailTab::Servers, "Servers"),
+                (DetailTab::Screenshots, "Screenshots"),
                 (DetailTab::Logs, "Logs"),
                 (DetailTab::Settings, "Settings"),
             ] {
@@ -108,6 +110,15 @@ impl NebulaApp {
                     self.detail_tab = tab;
                     if tab == DetailTab::Worlds {
                         self.worlds.dir.clear();
+                    }
+                    if tab == DetailTab::Logs {
+                        self.logs.dir.clear();
+                    }
+                    if tab == DetailTab::Screenshots {
+                        self.shots.dir.clear();
+                    }
+                    if tab == DetailTab::Servers {
+                        self.servers.dir.clear();
                     }
                     if tab == DetailTab::Packs {
                         self.refresh_packs();
@@ -122,28 +133,9 @@ impl NebulaApp {
             DetailTab::Mods => self.detail_mods(ui, ctx, instance_path.as_deref()),
             DetailTab::Packs => self.detail_packs(ui, instance_path.as_deref()),
             DetailTab::Worlds => self.detail_worlds(ui, ctx, instance_path.as_deref()),
-            DetailTab::Logs => {
-                let text = instance_path
-                    .as_ref()
-                    .and_then(|p| std::fs::read_to_string(p.join("logs").join("latest.log")).ok())
-                    .map(|text| {
-                        let lines: Vec<&str> = text.lines().collect();
-                        let start = lines.len().saturating_sub(200);
-                        lines[start..].join("\n")
-                    })
-                    .unwrap_or_else(|| "No log yet. Launch the game to create one.".to_string());
-                card_frame()
-                    .inner_margin(egui::Margin::same(14.0))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::ScrollArea::both()
-                            .max_height(380.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                ui.label(RichText::new(text).monospace().size(12.0).color(MUTED));
-                            });
-                    });
-            }
+            DetailTab::Servers => self.detail_servers(ui, ctx, instance_path.as_deref()),
+            DetailTab::Screenshots => self.detail_screenshots(ui, ctx, instance_path.as_deref()),
+            DetailTab::Logs => self.detail_logs(ui, ctx, instance_path.as_deref()),
             DetailTab::Settings => {
                 // Load this instance's metadata once; used by the Rename and
                 // Apply overrides buttons below.
@@ -289,6 +281,21 @@ impl NebulaApp {
                                     }
                                 }
                             }
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Instance").color(MUTED).size(11.0).strong());
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(!self.is_any_launch_active(), ghost_button("Duplicate"))
+                                .clicked()
+                            {
+                                let source = dir.clone();
+                                self.world_task(format!("Duplicate {}", inst.name), ctx, move |progress| {
+                                    instance::duplicate(&source, progress).map(|_| "Instance duplicated.".to_string())
+                                });
+                            }
+                            ui.small("Copies mods, worlds and settings. Playtime and logs start empty.");
+                        });
                         ui.add_space(10.0);
                         ui.label(RichText::new("Danger zone").color(MUTED).size(11.0).strong());
                         ui.add_space(4.0);
@@ -491,11 +498,7 @@ impl NebulaApp {
                     Vec2::new(70.0, 22.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(remove_rect), |ui| {
-                    if ui
-                        .add(egui::Button::new(RichText::new("Remove").color(MUTED).size(12.5)).frame(false))
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    if trash_button(ui, "Remove").clicked() {
                         remove = Some(entry.file.clone());
                     }
                 });

@@ -2,14 +2,18 @@ use crate::*;
 
 impl NebulaApp {
     pub(crate) fn start_mod_search(&mut self, ctx: egui::Context) {
-        let Some((_, version, loader)) = self.mods_target() else {
-            return;
+        let modpacks = self.browse_modpacks;
+        // Modpacks make their own instance, so no target is needed.
+        let (version, loader) = match self.mods_target() {
+            Some((_, version, loader)) => (version, loader),
+            None if modpacks => (String::new(), String::new()),
+            None => return,
         };
         let query = self.mod_query.trim().to_string();
         if self.mod_searching {
             return;
         }
-        let use_cf = self.mod_curseforge;
+        let use_cf = self.mod_curseforge && !modpacks;
         let cf_key = self.config.cf_key();
         if use_cf && cf_key.trim().is_empty() {
             self.status = "Add your CurseForge API key in Settings first.".to_string();
@@ -17,11 +21,15 @@ impl NebulaApp {
         }
         let packs = self.browse_packs;
         self.mod_searching = true;
-        self.status = format!("Searching {}...", packs.map_or("mods", |k| k.plural()));
+        self.status = format!(
+            "Searching {}...",
+            if modpacks { "modpacks" } else { packs.map_or("mods", |k| k.plural()) }
+        );
         let (tx, rx) = mpsc::channel();
         self.mod_rx = Some(rx);
         thread::spawn(move || {
             let res = match (packs, use_cf) {
+                _ if modpacks => modrinth::search_modpacks(&query, 20),
                 (Some(kind), true) => curseforge::search_packs(kind, &cf_key, &query, &version, 20),
                 (Some(kind), false) => modrinth::search_packs(kind, &query, &version, 20),
                 (None, true) => curseforge::search(&cf_key, &query, &version, &loader, 20),

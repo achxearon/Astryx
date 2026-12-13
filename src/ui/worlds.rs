@@ -117,7 +117,7 @@ impl NebulaApp {
     }
 
     /// Runs a backup or restore as a cancellable card in the task panel.
-    fn world_task(
+    pub(crate) fn world_task(
         &mut self,
         name: String,
         ctx: &egui::Context,

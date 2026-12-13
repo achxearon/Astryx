@@ -56,6 +56,7 @@ impl NebulaApp {
 
         let mut play = false;
         let mut folder = false;
+        let running = playtime::running_instance(&dir);
         let loader = if inst.loader.is_empty() { "Vanilla".to_string() } else { inst.loader.clone() };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -75,6 +76,13 @@ impl NebulaApp {
                     .color(MUTED)
                     .size(14.0),
                 );
+                if let Some(started) = running {
+                    ui.label(
+                        RichText::new(format!("● Running · {}", playtime::since_label(started)))
+                            .color(Color32::from_rgb(104, 217, 150))
+                            .size(13.0),
+                    );
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui

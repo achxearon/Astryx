@@ -72,6 +72,32 @@ Cover art for recent Minecraft versions is bundled in the app, so it works offli
 
 On first launch Astryx asks where to store its data. The default on Linux is `~/.local/share/astryx`. Installs from before the rename from Nebula keep using `~/.local/share/nebula`. Set `ASTRYX_DATA_DIR` to override it.
 
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.jpg" alt="Home" width="49%">
+  <img src="docs/screenshots/browse-mods.jpg" alt="Browse mods" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/modpacks.jpg" alt="Modpacks" width="49%">
+  <img src="docs/screenshots/resource-packs.jpg" alt="Resource packs" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/shaders.jpg" alt="Shader packs" width="49%">
+  <img src="docs/screenshots/skin.jpg" alt="Skin" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/accounts.jpg" alt="Accounts" width="49%">
+  <img src="docs/screenshots/instance-settings.jpg" alt="Instance settings" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/settings.jpg" alt="Settings" width="49%">
+</p>
+
 ## Security
 
 Astryx is open source, and every release is built from this repository by GitHub Actions (see [`release.yml`](.github/workflows/release.yml)). Static scanners can flag the launcher because it starts Java to run Minecraft and `xdg-open` to open folders. Both are normal for a launcher.

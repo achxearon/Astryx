@@ -107,7 +107,7 @@ pub fn track(dir: PathBuf, child: Arc<Mutex<Option<Child>>>, repaint: impl Fn() 
     });
 }
 
-fn is_alive(child: &Mutex<Option<Child>>) -> bool {
+pub fn is_alive(child: &Mutex<Option<Child>>) -> bool {
     child
         .lock()
         .is_ok_and(|mut c| c.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))))
@@ -126,9 +126,84 @@ pub fn running() -> Vec<(u32, PathBuf, u64)> {
         .unwrap_or_default()
 }
 
+/// Asks a game to quit so it can save, and kills it if it is still there after
+/// eight seconds. Play time is recorded by the tracker as usual.
+pub fn stop(child: Arc<Mutex<Option<Child>>>) {
+    let Some(pid) = child.lock().ok().and_then(|c| c.as_ref().map(Child::id)) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        #[cfg(unix)]
+        {
+            let _ = std::process::Command::new("kill").arg("-TERM").arg(pid.to_string()).status();
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pid;
+            kill(&child);
+        }
+        for _ in 0..16 {
+            std::thread::sleep(Duration::from_millis(500));
+            if !is_alive(&child) {
+                return;
+            }
+        }
+        kill(&child);
+    });
+}
+
+fn kill(child: &Mutex<Option<Child>>) {
+    if let Ok(mut guard) = child.lock() {
+        if let Some(c) = guard.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// When the running game of the instance folder `name` started, if it is running.
+pub fn running_instance(name: &str) -> Option<u64> {
+    let dir = crate::launch::instance_dir(name).ok()?;
+    running().into_iter().find(|(_, d, _)| *d == dir).map(|r| r.2)
+}
+
+/// When the game behind `child` started, if it is still running.
+pub fn started_of(child: &Mutex<Option<Child>>) -> Option<u64> {
+    let pid = child.lock().ok()?.as_ref().map(Child::id)?;
+    running().into_iter().find(|r| r.0 == pid).map(|r| r.2)
+}
+
+/// "just started" for the first minute, then "12 min", "1 h 5 min".
+pub fn since_label(started_ms: u64) -> String {
+    let secs = now_ms().saturating_sub(started_ms) / 1000;
+    if secs < 60 { "just started".to_string() } else { format_duration(secs) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_a_running_process() {
+        let child = std::process::Command::new("sleep").arg("60").spawn().expect("spawn sleep");
+        let child = Arc::new(Mutex::new(Some(child)));
+        assert!(is_alive(&child));
+        stop(child.clone());
+        for _ in 0..40 {
+            if !is_alive(&child) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("the process was still running");
+    }
+
+    #[test]
+    fn since_label_starts_with_just_started() {
+        assert_eq!(since_label(now_ms()), "just started");
+        assert_eq!(since_label(now_ms() - 5 * 60_000), "5 min");
+    }
 
     #[test]
     fn formats_durations() {

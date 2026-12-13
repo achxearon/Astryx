@@ -39,9 +39,15 @@ pub struct Account {
     pub session: Session,
     pub skin: Option<Vec<u8>>,
     pub slim: bool,
-    /// (id, name) of every cape the account owns.
-    pub capes: Vec<(String, String)>,
+    /// Every cape the account owns.
+    pub capes: Vec<Cape>,
     pub cape: Option<String>,
+}
+
+pub struct Cape {
+    pub id: String,
+    pub name: String,
+    pub png: Option<Vec<u8>>,
 }
 
 pub enum Change {
@@ -113,9 +119,48 @@ pub fn sync(session: &Session, change: Option<Change>) -> Result<Account> {
         slim: active.is_some_and(|s| s.variant.eq_ignore_ascii_case("slim")),
         skin,
         cape: profile.capes.iter().find(|c| c.state == "ACTIVE").map(|c| c.id.clone()),
-        capes: profile.capes.into_iter().map(|c| (c.id, c.alias)).collect(),
+        capes: profile
+            .capes
+            .into_iter()
+            .map(|c| Cape { png: cape_png(&client, &c.id, &c.url), id: c.id, name: c.alias })
+            .collect(),
         session,
     })
+}
+
+/// A cape's PNG, kept in `<data>/capes` so it is downloaded once.
+fn cape_png(client: &reqwest::blocking::Client, id: &str, url: &str) -> Option<Vec<u8>> {
+    let clean: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let path = launch::data_dir().ok()?.join("capes").join(format!("{clean}.png"));
+    if let Ok(png) = fs::read(&path) {
+        return Some(png);
+    }
+    let png = send(client.get(url.replacen("http://", "https://", 1))).ok()?.bytes().ok()?.to_vec();
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(&path, &png);
+    Some(png)
+}
+
+/// A cape as a 64x32 image: larger capes are scaled down, the old 22x17 size is padded.
+pub fn cape_image(png: &[u8]) -> Option<RgbaImage> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if (w, h) == (22, 17) {
+        let mut out = RgbaImage::new(64, 32);
+        imageops::replace(&mut out, &img, 0, 0);
+        return Some(out);
+    }
+    if w < 64 || w != h * 2 {
+        return None;
+    }
+    Some(if w == 64 { img } else { imageops::resize(&img, 64, 32, imageops::FilterType::Nearest) })
+}
+
+/// The outer side of a cape, 10x16 pixels.
+pub fn cape_front(cape: &RgbaImage) -> RgbaImage {
+    imageops::crop_imm(cape, 1, 1, 10, 16).to_image()
 }
 
 /// Decodes a skin, accepting only the two sizes the game uses.
@@ -127,6 +172,31 @@ pub fn decode(png: &[u8]) -> Result<RgbaImage> {
         bail!("A skin must be 64x64 or 64x32 pixels.");
     }
     Ok(skin)
+}
+
+/// The skin as a 64x64 image; old 64x32 skins get their left limbs mirrored from the right ones.
+pub fn full(skin: &RgbaImage) -> RgbaImage {
+    let mut out = RgbaImage::new(64, 64);
+    imageops::replace(&mut out, skin, 0, 0);
+    if skin.height() == 64 {
+        return out;
+    }
+    // (source origin, destination origin): legs, then arms; every box is 4 wide, 12 high and 4 deep.
+    for ((su, sv), (du, dv)) in [((0u32, 16u32), (16u32, 48u32)), ((40, 16), (32, 48))] {
+        let (w, h, d) = (4, 12, 4);
+        let mut face = |sx: u32, sy: u32, dx: u32, dy: u32, fw: u32, fh: u32| {
+            let mut piece = imageops::crop_imm(skin, sx, sy, fw, fh).to_image();
+            imageops::flip_horizontal_in_place(&mut piece);
+            imageops::replace(&mut out, &piece, dx.into(), dy.into());
+        };
+        face(su + d, sv, du + d, dv, w, d); // top
+        face(su + d + w, sv, du + d + w, dv, w, d); // bottom
+        face(su + d + w, sv + d, du, dv + d, d, h); // right <- mirrored left
+        face(su, sv + d, du + d + w, dv + d, d, h); // left <- mirrored right
+        face(su + d, sv + d, du + d, dv + d, w, h); // front
+        face(su + d + w + d, sv + d, du + d + w + d, dv + d, w, h); // back
+    }
+    out
 }
 
 /// Front view, 16x32 pixels.
@@ -212,6 +282,15 @@ mod tests {
         assert!(decode(&png(64, 32)).is_ok());
         assert!(decode(&png(128, 128)).is_err());
         assert!(decode(b"nope").is_err());
+    }
+
+    #[test]
+    fn capes_become_64x32() {
+        for (w, h) in [(64, 32), (22, 17), (128, 64)] {
+            assert_eq!(cape_image(&png(w, h)).unwrap().dimensions(), (64, 32));
+        }
+        assert!(cape_image(&png(64, 64)).is_none());
+        assert_eq!(cape_front(&cape_image(&png(64, 32)).unwrap()).dimensions(), (10, 16));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::*;
 
 /// id, name, done, cancelled, error, progress, Minecraft version.
-type LaunchRow = (u64, String, bool, bool, Option<String>, String, String);
+type LaunchRow = (u64, String, bool, bool, Option<String>, String, String, Option<bool>);
 
 impl NebulaApp {
     pub(crate) fn bottom_bar(&mut self, ctx: &egui::Context) {
@@ -102,11 +102,25 @@ impl NebulaApp {
                 };
                 let live = l.live.lock().map(|p| p.clone()).unwrap_or_default();
                 let detail = if live.is_empty() { l.progress.clone() } else { live };
-                let progress_text = if detail.is_empty() {
+                let mut progress_text = if detail.is_empty() {
                     kind_label.to_string()
                 } else {
                     format!("{kind_label} · {detail}")
                 };
+                // A launched game: running while its process lives, closed afterwards.
+                let launched = l.kind == LaunchKind::Launch
+                    && l.done
+                    && l.failed.is_none()
+                    && !l.cancelled
+                    && l.child.lock().is_ok_and(|c| c.is_some());
+                let game = launched.then(|| playtime::is_alive(&l.child));
+                if let Some(alive) = game {
+                    progress_text = match (alive, playtime::started_of(&l.child)) {
+                        (true, Some(started)) => format!("Running · {}", playtime::since_label(started)),
+                        (true, None) => "Running".to_string(),
+                        (false, _) => "Game closed".to_string(),
+                    };
+                }
                 (
                     l.id,
                     l.name.clone(),
@@ -115,12 +129,14 @@ impl NebulaApp {
                     l.failed.clone(),
                     progress_text,
                     l.mc_version.clone(),
+                    game,
                 )
             })
             .collect();
 
         let mut cancel_ids: Vec<u64> = Vec::new();
         let mut dismiss_ids: Vec<u64> = Vec::new();
+        let mut stop_ids: Vec<u64> = Vec::new();
 
         egui::SidePanel::right("launch_panel")
             .default_width(340.0)
@@ -134,7 +150,7 @@ impl NebulaApp {
                 ui.label(RichText::new("Active launches").size(13.0).strong());
                 ui.add_space(8.0);
 
-                for (id, name, done, cancelled, failed, progress_text, mc_version) in &rows {
+                for (id, name, done, cancelled, failed, progress_text, mc_version, game) in &rows {
                     if !mc_version.is_empty() {
                         self.art.request(mc_version, ctx);
                     }
@@ -171,6 +187,15 @@ impl NebulaApp {
                                                     .color(MUTED)
                                                     .size(10.0),
                                             );
+                                        } else if *game == Some(true) {
+                                            ui.label(
+                                                RichText::new("● Running")
+                                                    .color(Color32::from_rgb(104, 217, 150))
+                                                    .size(10.0)
+                                                    .strong(),
+                                            );
+                                        } else if *game == Some(false) {
+                                            ui.label(RichText::new("Closed").color(MUTED).size(10.0));
                                         } else {
                                             ui.label(
                                                 RichText::new("Done")
@@ -178,7 +203,30 @@ impl NebulaApp {
                                                     .size(10.0),
                                             );
                                         }
-                                        if ui
+                                        if *game == Some(true) {
+                                            // Two clicks, so a stray click does not end the game.
+                                            let key = egui::Id::new(("stop-game", *id));
+                                            let now = ui.input(|i| i.time);
+                                            let armed = ui
+                                                .ctx()
+                                                .data(|d| d.get_temp::<f64>(key))
+                                                .is_some_and(|t| now - t < 4.0);
+                                            let text = if armed { "Confirm stop" } else { "Stop" };
+                                            let stop = egui::Button::new(RichText::new(text).color(Color32::WHITE))
+                                                .fill(Color32::from_rgb(90, 60, 60))
+                                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
+                                                .rounding(Rounding::ZERO)
+                                                .min_size(Vec2::new(64.0, 28.0));
+                                            if ui.add(stop).clicked() {
+                                                if armed {
+                                                    ui.ctx().data_mut(|d| d.remove::<f64>(key));
+                                                    stop_ids.push(*id);
+                                                } else {
+                                                    ui.ctx().data_mut(|d| d.insert_temp(key, now));
+                                                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(4100));
+                                                }
+                                            }
+                                        } else if ui
                                             .add(ghost_button("Dismiss").small())
                                             .clicked()
                                         {
@@ -234,6 +282,9 @@ impl NebulaApp {
 
         for id in cancel_ids {
             self.cancel_launch(id);
+        }
+        for id in stop_ids {
+            self.stop_game(id);
         }
         for id in dismiss_ids {
             self.active_launches.retain(|l| l.id != id);

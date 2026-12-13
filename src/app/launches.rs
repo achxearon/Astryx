@@ -290,6 +290,13 @@ impl NebulaApp {
         }
     }
 
+    /// Asks a running game to quit (so it can save); see `playtime::stop`.
+    pub(crate) fn stop_game(&mut self, id: u64) {
+        if let Some(launch) = self.active_launches.iter().find(|l| l.id == id && l.done) {
+            playtime::stop(launch.child.clone());
+        }
+    }
+
     pub(crate) fn start_modpack_import(&mut self, source: String, ctx: egui::Context) {
         let source = source.trim().to_string();
         if source.is_empty() {

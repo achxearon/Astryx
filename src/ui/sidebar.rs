@@ -2,7 +2,7 @@ use super::*;
 
 const COLLAPSED: f32 = 56.0;
 const EXPANDED: f32 = 204.0;
-const HEIGHT: f32 = 196.0;
+const HEIGHT: f32 = 236.0;
 const BRAND_HEIGHT: f32 = 44.0;
 const MARGIN: f32 = 12.0;
 
@@ -26,6 +26,13 @@ fn nav_icon(painter: &egui::Painter, page: Page, c: egui::Pos2, color: Color32) 
                 let square = Rect::from_center_size(at(x, y), Vec2::splat(6.0));
                 painter.rect_stroke(square, Rounding::ZERO, stroke);
             }
+        }
+        Page::Skin => {
+            let head = Rect::from_center_size(at(0.0, -4.0), Vec2::splat(7.0));
+            painter.rect_stroke(head, Rounding::ZERO, stroke);
+            line(at(-7.0, 8.0), at(-7.0, 2.0));
+            line(at(-7.0, 2.0), at(7.0, 2.0));
+            line(at(7.0, 2.0), at(7.0, 8.0));
         }
         _ => {
             for (y, knob) in [(-5.0, 3.0), (0.0, -4.0), (5.0, 1.0)] {
@@ -128,6 +135,7 @@ impl NebulaApp {
                 let items = [
                     (Page::Home, "Home"),
                     (Page::Mods, "Browse mods"),
+                    (Page::Skin, "Skin"),
                     (Page::Settings, "Settings"),
                 ];
                 for (i, (target, text)) in items.into_iter().enumerate() {
@@ -156,14 +164,14 @@ impl NebulaApp {
                     }
                 }
 
-                let divider = island.top() + 136.0;
+                let divider = island.top() + 176.0;
                 ui.painter().hline(
                     island.x_range().shrink(10.0),
                     divider,
                     Stroke::new(1.0_f32, BORDER),
                 );
 
-                let rect = row(144.0, 44.0);
+                let rect = row(184.0, 44.0);
                 let account = ui
                     .interact(rect, id.with("account"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);

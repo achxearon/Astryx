@@ -81,6 +81,16 @@ fn download(url: &str) -> Option<Vec<u8>> {
     Some(bytes.to_vec())
 }
 
+/// Replaces the cached head after a skin change; Mojang's public profile lags.
+pub fn cache_head(uuid: &str, skin: &[u8]) {
+    if let (Some(path), Some(head)) = (cache_path(uuid), head_from_skin(skin)) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = head.save(path);
+    }
+}
+
 /// Loads the head from the disk cache, else from Mojang's skin servers.
 pub fn fetch_head(uuid: &str) -> Option<egui::ColorImage> {
     let cache = cache_path(uuid);

@@ -30,11 +30,29 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 ## Preview
 
-<img src="assets/screenshots/home.jpg" alt="Home page with the last played instance and library" width="100%">
+<p>
+  <img src="docs/screenshots/home.jpg" alt="Home" width="49%">
+  <img src="docs/screenshots/browse-mods.jpg" alt="Browse mods" width="49%">
+</p>
 
-| Modrinth | CurseForge | Settings |
-|---|---|---|
-| <img src="assets/screenshots/modrinth.jpg" alt="Browsing Modrinth mods" width="100%"> | <img src="assets/screenshots/curseforge.jpg" alt="Browsing CurseForge mods" width="100%"> | <img src="assets/screenshots/settings.jpg" alt="Settings page" width="100%"> |
+<p>
+  <img src="docs/screenshots/modpacks.jpg" alt="Modpacks" width="49%">
+  <img src="docs/screenshots/resource-packs.jpg" alt="Resource packs" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/shaders.jpg" alt="Shader packs" width="49%">
+  <img src="docs/screenshots/skin.jpg" alt="Skin" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/accounts.jpg" alt="Accounts" width="49%">
+  <img src="docs/screenshots/instance-settings.jpg" alt="Instance settings" width="49%">
+</p>
+
+<p>
+  <img src="docs/screenshots/settings.jpg" alt="Settings" width="49%">
+</p>
 
 ## Features
 
@@ -71,32 +89,6 @@ Cover art for recent Minecraft versions is bundled in the app, so it works offli
 ## Data
 
 On first launch Astryx asks where to store its data. The default on Linux is `~/.local/share/astryx`. Installs from before the rename from Nebula keep using `~/.local/share/nebula`. Set `ASTRYX_DATA_DIR` to override it.
-
-## Screenshots
-
-<p>
-  <img src="docs/screenshots/home.jpg" alt="Home" width="49%">
-  <img src="docs/screenshots/browse-mods.jpg" alt="Browse mods" width="49%">
-</p>
-
-<p>
-  <img src="docs/screenshots/modpacks.jpg" alt="Modpacks" width="49%">
-  <img src="docs/screenshots/resource-packs.jpg" alt="Resource packs" width="49%">
-</p>
-
-<p>
-  <img src="docs/screenshots/shaders.jpg" alt="Shader packs" width="49%">
-  <img src="docs/screenshots/skin.jpg" alt="Skin" width="49%">
-</p>
-
-<p>
-  <img src="docs/screenshots/accounts.jpg" alt="Accounts" width="49%">
-  <img src="docs/screenshots/instance-settings.jpg" alt="Instance settings" width="49%">
-</p>
-
-<p>
-  <img src="docs/screenshots/settings.jpg" alt="Settings" width="49%">
-</p>
 
 ## Security
 

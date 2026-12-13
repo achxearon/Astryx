@@ -24,25 +24,25 @@ jobs:
       - name: Package AppImage
         run: |
           mkdir -p AppDir/usr/bin
-          cp target/release/nebula AppDir/usr/bin/nebula
-          cp assets/icon.png AppDir/nebula.png
-          cat > AppDir/nebula.desktop <<'DESKTOP'
+          cp target/release/astryx AppDir/usr/bin/astryx
+          cp assets/icon.png AppDir/astryx.png
+          cat > AppDir/astryx.desktop <<'DESKTOP'
           [Desktop Entry]
           Type=Application
-          Name=Nebula
+          Name=Astryx
           Comment=Minecraft launcher
-          Exec=nebula
-          Icon=nebula
+          Exec=astryx
+          Icon=astryx
           Categories=Game;
           DESKTOP
-          ln -s usr/bin/nebula AppDir/AppRun
+          ln -s usr/bin/astryx AppDir/AppRun
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir Nebula-x86_64.AppImage
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir Astryx-x86_64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: Nebula-x86_64.AppImage
+          path: Astryx-x86_64.AppImage
 
   windows:
     runs-on: windows-latest
@@ -54,11 +54,11 @@ jobs:
         run: cargo build --release
       - name: Rename
         shell: bash
-        run: cp target/release/nebula.exe Nebula-windows-x86_64.exe
+        run: cp target/release/astryx.exe Astryx-windows-x86_64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Nebula-windows-x86_64.exe
+          path: Astryx-windows-x86_64.exe
 
   release:
     needs: [linux, windows]
@@ -69,6 +69,11 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Releases up to v0.1.5 look for the old file names when updating.
+      - name: Add old file names
+        run: |
+          cp dist/Astryx-x86_64.AppImage dist/Nebula-x86_64.AppImage
+          cp dist/Astryx-windows-x86_64.exe dist/Nebula-windows-x86_64.exe
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*

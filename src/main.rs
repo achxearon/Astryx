@@ -128,7 +128,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Nebula",
+        "Astryx",
         options,
         Box::new(|cc| {
             let mut fonts = egui::FontDefinitions::default();

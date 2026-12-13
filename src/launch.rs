@@ -133,24 +133,44 @@ pub struct LaunchPlan {
 
 static DATA_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+fn project_dirs(lower: &str, name: &str) -> Result<directories::ProjectDirs> {
+    directories::ProjectDirs::from("dev", lower, name).context("could not determine app directories")
+}
+
+/// The old Nebula path while it is the only one there, so existing instances
+/// and sign-ins carry over from before the rename.
+fn keep_existing(new: PathBuf, old: PathBuf) -> PathBuf {
+    if !new.exists() && old.exists() {
+        old
+    } else {
+        new
+    }
+}
+
 /// Platform default, used until the user picks a location.
 pub fn default_data_dir() -> Result<PathBuf> {
-    let dirs = directories::ProjectDirs::from("dev", "nebula", "Nebula")
-        .context("could not determine data directory")?;
-    Ok(dirs.data_dir().to_path_buf())
+    let new = project_dirs("astryx", "Astryx")?;
+    let old = project_dirs("nebula", "Nebula")?;
+    Ok(keep_existing(new.data_dir().to_path_buf(), old.data_dir().to_path_buf()))
 }
 
 /// Small file in the config dir remembering the chosen data folder. It cannot
 /// live inside the data folder itself.
 fn location_file() -> Result<PathBuf> {
-    let dirs = directories::ProjectDirs::from("dev", "nebula", "Nebula")
-        .context("could not determine config directory")?;
-    Ok(dirs.config_dir().join("location.txt"))
+    let new = project_dirs("astryx", "Astryx")?.config_dir().join("location.txt");
+    let old = project_dirs("nebula", "Nebula")?.config_dir().join("location.txt");
+    Ok(keep_existing(new, old))
+}
+
+fn env_data_dir() -> Option<PathBuf> {
+    std::env::var_os("ASTRYX_DATA_DIR")
+        .or_else(|| std::env::var_os("NEBULA_DATA_DIR"))
+        .map(PathBuf::from)
 }
 
 pub fn data_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("NEBULA_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
+    if let Some(dir) = env_data_dir() {
+        return Ok(dir);
     }
     if let Some(dir) = DATA_DIR_OVERRIDE.lock().ok().and_then(|g| g.clone()) {
         return Ok(dir);
@@ -172,7 +192,7 @@ pub fn load_data_dir() {
 
 /// True on a first launch: no saved location and no existing install.
 pub fn needs_onboarding() -> bool {
-    if std::env::var_os("NEBULA_DATA_DIR").is_some() {
+    if env_data_dir().is_some() {
         return false;
     }
     let saved = location_file().is_ok_and(|f| f.exists());
@@ -183,10 +203,10 @@ pub fn needs_onboarding() -> bool {
 /// Validates, creates and remembers the data folder.
 pub fn set_data_dir(dir: &Path) -> Result<()> {
     if !dir.is_absolute() {
-        bail!("Enter a full path, such as /home/you/Nebula.");
+        bail!("Enter a full path, such as /home/you/Astryx.");
     }
     fs::create_dir_all(dir).with_context(|| format!("Could not create {}.", dir.display()))?;
-    let probe = dir.join(".nebula-write-test");
+    let probe = dir.join(".astryx-write-test");
     fs::write(&probe, b"").context("That folder is not writable.")?;
     let _ = fs::remove_file(&probe);
     let file = location_file()?;
@@ -214,7 +234,7 @@ pub(crate) fn shared_client() -> &'static reqwest::blocking::Client {
     static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::blocking::Client::builder()
-            .user_agent(concat!("Nebula/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Astryx/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(300))
             .pool_max_idle_per_host(16)
@@ -680,7 +700,7 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
         "natives_directory".to_string(),
         natives_dir.to_string_lossy().to_string(),
     );
-    vars.insert("launcher_name".to_string(), "nebula".to_string());
+    vars.insert("launcher_name".to_string(), "astryx".to_string());
     vars.insert(
         "launcher_version".to_string(),
         env!("CARGO_PKG_VERSION").to_string(),

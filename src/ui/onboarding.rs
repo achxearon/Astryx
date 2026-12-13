@@ -27,7 +27,7 @@ impl NebulaApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
             .show(ctx, |_| {});
-        egui::Window::new("Welcome to Nebula")
+        egui::Window::new("Welcome to Astryx")
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -35,11 +35,11 @@ impl NebulaApp {
             .show(ctx, |ui| {
                 ui.set_width(520.0);
                 ui.add_space(6.0);
-                ui.label(RichText::new("Welcome to Nebula").size(22.0));
+                ui.label(RichText::new("Welcome to Astryx").size(22.0));
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(
-                        "Choose where Nebula stores game files: instances, mods, \
+                        "Choose where Astryx stores game files: instances, mods, \
                          Java runtimes, libraries and assets. Make sure the drive \
                          has several GB free.",
                     )

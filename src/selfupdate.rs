@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST: &str = "https://api.github.com/repos/achxearon/Nebula/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/achxearon/Astryx/releases/latest";
 
 #[cfg(target_os = "windows")]
-const ASSET: &str = "Nebula-windows-x86_64.exe";
+const ASSET: &str = "Astryx-windows-x86_64.exe";
 #[cfg(not(target_os = "windows"))]
-const ASSET: &str = "Nebula-x86_64.AppImage";
+const ASSET: &str = "Astryx-x86_64.AppImage";
 
 #[derive(Clone)]
 pub struct Release {

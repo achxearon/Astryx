@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="assets/banner-nebula-v2.svg" alt="Nebula" width="100%">
+  <img src="assets/banner-astryx.svg" alt="Astryx" width="100%">
 </p>
 
 <p align="center">
-  <img src="assets/icon.png" alt="Nebula icon" width="64" height="64">
+  <img src="assets/icon.png" alt="Astryx icon" width="64" height="64">
 </p>
 
 <p align="center">
@@ -19,14 +19,14 @@
 
 ## Download
 
-Get the latest build from the [Releases page](https://github.com/achxearon/Nebula/releases/latest).
+Get the latest build from the [Releases page](https://github.com/achxearon/Astryx/releases/latest).
 
 | Platform | File | How to run |
 |---|---|---|
-| Linux | `Nebula-x86_64.AppImage` | `chmod +x Nebula-x86_64.AppImage`, then run it |
-| Windows | `Nebula-windows-x86_64.exe` | Run it. The exe is unsigned, so SmartScreen may warn: choose **More info**, then **Run anyway** |
+| Linux | `Astryx-x86_64.AppImage` | `chmod +x Astryx-x86_64.AppImage`, then run it |
+| Windows | `Astryx-windows-x86_64.exe` | Run it. The exe is unsigned, so SmartScreen may warn: choose **More info**, then **Run anyway** |
 
-Nebula checks for new releases when it starts. When one is available, an **Update** button appears in the bottom-right corner next to the version number. It replaces the AppImage or exe in place and offers a restart.
+Astryx checks for new releases when it starts. When one is available, an **Update** button appears in the bottom-right corner next to the version number. It replaces the AppImage or exe in place and offers a restart.
 
 ## Preview
 
@@ -42,7 +42,7 @@ Nebula checks for new releases when it starts. When one is available, an **Updat
 - **Versions:** Minecraft 1.21.11 and newer, including the latest releases.
 - **Loaders:** Fabric, Quilt, NeoForge and Forge, using the exact loader version a modpack requests.
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.
-- **Java:** picks the Java version each Minecraft version needs. If none is installed, Nebula downloads a Temurin JRE for you.
+- **Java:** picks the Java version each Minecraft version needs. If none is installed, Astryx downloads a Temurin JRE for you.
 - **Mods:** a grid of mod cards with icons, names and versions read from each jar. Enable, disable, remove and check for updates.
 - **Browse:** recommended mods for the selected instance, plus search on Modrinth and CurseForge. Required dependencies are installed automatically. Several installs can run at the same time, and each can be cancelled.
 - **Resource packs:** browse and install resource packs from Modrinth and CurseForge into any instance, including Vanilla.
@@ -69,13 +69,13 @@ Cover art for recent Minecraft versions is bundled in the app, so it works offli
 
 ## Data
 
-On first launch Nebula asks where to store its data. The default on Linux is `~/.local/share/nebula`. Set `NEBULA_DATA_DIR` to override it.
+On first launch Astryx asks where to store its data. The default on Linux is `~/.local/share/astryx`. Installs from before the rename from Nebula keep using `~/.local/share/nebula`. Set `ASTRYX_DATA_DIR` to override it.
 
 ## Security
 
-Nebula is open source, and every release is built from this repository by GitHub Actions (see [`release.yml`](.github/workflows/release.yml)). Static scanners can flag the launcher because it starts Java to run Minecraft and `xdg-open` to open folders. Both are normal for a launcher.
+Astryx is open source, and every release is built from this repository by GitHub Actions (see [`release.yml`](.github/workflows/release.yml)). Static scanners can flag the launcher because it starts Java to run Minecraft and `xdg-open` to open folders. Both are normal for a launcher.
 
-The `v0.1.4` release files were scanned with VirusTotal. The SHA-256 hash identifies the exact file that was scanned.
+The `v0.1.4` release files, published under the old name Nebula, were scanned with VirusTotal. The SHA-256 hash identifies the exact file that was scanned.
 
 | File | Result | Report |
 |---|---|---|
@@ -85,7 +85,7 @@ The `v0.1.4` release files were scanned with VirusTotal. The SHA-256 hash identi
 Check a download against its hash:
 
 ```bash
-sha256sum Nebula-x86_64.AppImage
+sha256sum Astryx-x86_64.AppImage
 ```
 
 A clean scan is not a guarantee of safety. Read the source, or build it yourself.

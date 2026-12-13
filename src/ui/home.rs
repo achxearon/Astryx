@@ -122,7 +122,7 @@ impl NebulaApp {
                                 .color(MUTED)
                                 .size(14.0),
                         );
-                        ui.label(RichText::new("Welcome to Nebula").size(32.0).strong());
+                        ui.label(RichText::new("Welcome to Astryx").size(32.0).strong());
                     }
                 }
             });

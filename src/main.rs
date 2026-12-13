@@ -20,6 +20,7 @@ mod playtime;
 mod presence;
 mod selfupdate;
 mod skins;
+mod worlds;
 
 use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
@@ -339,6 +340,7 @@ struct NebulaApp {
     upd_manual: bool,
 
     skins: ui::SkinState,
+    worlds: ui::WorldState,
 }
 
 /// Result of a mod update check: (file name, newer version).
@@ -372,6 +374,8 @@ struct ActiveLaunch {
 enum LaunchKind {
     Install,
     Launch,
+    /// World backup or restore.
+    Task,
 }
 
 fn scan_instances() -> Vec<instance::InstanceSummary> {
@@ -507,6 +511,7 @@ impl NebulaApp {
             auth_pending: None,
             auth_rx: None,
             skins: Default::default(),
+            worlds: Default::default(),
             page: Page::Home,
             anim_page: Page::Home,
             page_anim_start: f64::NEG_INFINITY,

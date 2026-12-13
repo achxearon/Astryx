@@ -13,6 +13,8 @@ mod packs;
 mod popups;
 mod settings;
 mod sidebar;
+mod skins;
+pub(crate) use skins::SkinState;
 
 // ---------------------------------------------------------------------------
 // Small widgets and helpers

@@ -11,14 +11,19 @@ mod instance;
 mod java;
 mod launch;
 mod loader;
+mod logs;
 mod modicons;
 mod modpack;
 mod modrinth;
 mod mojang;
+mod nbt;
 mod packs;
+mod ping;
 mod playtime;
 mod presence;
+mod screenshots;
 mod selfupdate;
+mod servers;
 mod skins;
 mod worlds;
 
@@ -84,6 +89,8 @@ enum DetailTab {
     Mods,
     Packs,
     Worlds,
+    Servers,
+    Screenshots,
     Logs,
     Settings,
 }
@@ -264,6 +271,8 @@ struct NebulaApp {
     installed_shaders: Vec<modrinth::ModEntry>,
     /// Which pack type the browse page lists; `None` lists mods.
     browse_packs: Option<modrinth::PackKind>,
+    /// The browse page lists modpacks (Modrinth only); takes over from `browse_packs`.
+    browse_modpacks: bool,
     updates: Vec<(String, modrinth::UpdateInfo)>,
     checking_updates: bool,
 
@@ -341,6 +350,9 @@ struct NebulaApp {
 
     skins: ui::SkinState,
     worlds: ui::WorldState,
+    servers: ui::ServerState,
+    shots: ui::ShotState,
+    logs: ui::LogState,
 }
 
 /// Result of a mod update check: (file name, newer version).
@@ -483,6 +495,7 @@ impl NebulaApp {
             installed_packs: Vec::new(),
             installed_shaders: Vec::new(),
             browse_packs: None,
+            browse_modpacks: false,
             updates: Vec::new(),
             checking_updates: false,
             loaders: vec![
@@ -512,6 +525,9 @@ impl NebulaApp {
             auth_rx: None,
             skins: Default::default(),
             worlds: Default::default(),
+            servers: Default::default(),
+            shots: Default::default(),
+            logs: Default::default(),
             page: Page::Home,
             anim_page: Page::Home,
             page_anim_start: f64::NEG_INFINITY,

@@ -185,25 +185,30 @@ pub fn search(
     loader: &str,
     limit: u32,
 ) -> Result<Vec<ProjectHit>> {
-    search_type("mod", query, game_version, loader_facet(loader), limit)
+    search_type("mod", query, Some(game_version), loader_facet(loader), limit)
+}
+
+/// Modpacks carry their own Minecraft version and loader, so no filter applies.
+pub fn search_modpacks(query: &str, limit: u32) -> Result<Vec<ProjectHit>> {
+    search_type("modpack", query, None, None, limit)
 }
 
 /// Packs are not tied to a loader, so Vanilla instances can use them too.
 pub fn search_packs(kind: PackKind, query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
-    search_type(kind.project_type(), query, game_version, None, limit)
+    search_type(kind.project_type(), query, Some(game_version), None, limit)
 }
 
 fn search_type(
     project_type: &str,
     query: &str,
-    game_version: &str,
+    game_version: Option<&str>,
     loader_facet: Option<Value>,
     limit: u32,
 ) -> Result<Vec<ProjectHit>> {
-    let mut facets = vec![
-        json!([format!("versions:{game_version}")]),
-        json!([format!("project_type:{project_type}")]),
-    ];
+    let mut facets = vec![json!([format!("project_type:{project_type}")])];
+    if let Some(game_version) = game_version {
+        facets.push(json!([format!("versions:{game_version}")]));
+    }
     if let Some(facet) = loader_facet {
         facets.push(facet);
     }
@@ -247,6 +252,33 @@ pub fn project_versions(
         .error_for_status()
         .context("modrinth versions returned an error")?;
     resp.json().context("failed to parse modrinth versions")
+}
+
+/// Download link of the newest `.mrpack` of a modpack project.
+pub fn modpack_download(project_id: &str) -> Result<String> {
+    let client = client()?;
+    let versions: Vec<Version> = client
+        .get(format!("{MODRINTH_API}/project/{project_id}/version"))
+        .send()
+        .context("modrinth versions request failed")?
+        .error_for_status()
+        .context("modrinth versions returned an error")?
+        .json()
+        .context("failed to parse modrinth versions")?;
+    pick_mrpack(&versions).context("this modpack has no downloadable .mrpack file")
+}
+
+/// Versions come newest first; the first one with an `.mrpack` file wins.
+fn pick_mrpack(versions: &[Version]) -> Option<String> {
+    versions.iter().find_map(|v| {
+        let is_pack = |f: &&VersionFile| f.filename.to_ascii_lowercase().ends_with(".mrpack");
+        v.files
+            .iter()
+            .filter(is_pack)
+            .find(|f| f.primary)
+            .or_else(|| v.files.iter().find(is_pack))
+            .map(|f| f.url.clone())
+    })
 }
 
 fn version_by_id(version_id: &str) -> Result<Version> {
@@ -667,6 +699,28 @@ pub fn check_updates(
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    fn version(files: &[(&str, bool)]) -> Version {
+        let files: Vec<Value> = files
+            .iter()
+            .map(|(name, primary)| json!({ "url": format!("https://cdn/{name}"), "filename": name, "primary": primary }))
+            .collect();
+        serde_json::from_value(json!({ "id": "v", "project_id": "p", "version_number": "1", "files": files })).unwrap()
+    }
+
+    #[test]
+    fn picks_the_newest_mrpack() {
+        let versions = [
+            version(&[("readme.txt", true)]),
+            version(&[("Pack-2.zip", false), ("Pack-2.MRPACK", false), ("Pack-2-alt.mrpack", true)]),
+            version(&[("Pack-1.mrpack", true)]),
+        ];
+        // The first version has no pack file; the second has, and its primary one wins.
+        assert_eq!(pick_mrpack(&versions).as_deref(), Some("https://cdn/Pack-2-alt.mrpack"));
+        assert_eq!(pick_mrpack(&versions[2..]).as_deref(), Some("https://cdn/Pack-1.mrpack"));
+        assert_eq!(pick_mrpack(&versions[..1]), None);
+        assert_eq!(pick_mrpack(&[]), None);
+    }
 
     #[test]
     fn loader_tags_and_facets() {

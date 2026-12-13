@@ -6,6 +6,8 @@ use super::*;
 mod detail;
 mod home;
 mod intro;
+mod logs;
+pub(crate) use logs::LogState;
 mod mods;
 mod new_instance;
 mod onboarding;
@@ -15,6 +17,10 @@ mod settings;
 mod sidebar;
 mod skins;
 pub(crate) use skins::SkinState;
+mod screenshots;
+pub(crate) use screenshots::ShotState;
+mod servers;
+pub(crate) use servers::ServerState;
 mod worlds;
 pub(crate) use worlds::WorldState;
 
@@ -164,6 +170,32 @@ fn pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
             .rounding(Rounding::ZERO)
             .min_size(Vec2::new(0.0, 34.0)),
     )
+}
+
+/// Small line trash icon button; turns red on hover.
+fn trash_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
+    let color = if resp.hovered() {
+        Color32::from_rgb(220, 90, 90)
+    } else {
+        MUTED
+    };
+    let stroke = Stroke::new(1.5_f32, color);
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let painter = ui.painter();
+    let line = |a: egui::Pos2, b: egui::Pos2| painter.line_segment([a, b], stroke);
+    line(at(-7.0, -4.0), at(7.0, -4.0));
+    line(at(-2.5, -4.0), at(-2.5, -7.0));
+    line(at(-2.5, -7.0), at(2.5, -7.0));
+    line(at(2.5, -7.0), at(2.5, -4.0));
+    line(at(-5.0, -4.0), at(-4.0, 7.0));
+    line(at(-4.0, 7.0), at(4.0, 7.0));
+    line(at(4.0, 7.0), at(5.0, -4.0));
+    line(at(-1.6, -1.0), at(-1.6, 4.0));
+    line(at(1.6, -1.0), at(1.6, 4.0));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
 }
 
 fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {

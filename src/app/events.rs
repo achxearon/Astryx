@@ -50,7 +50,7 @@ impl NebulaApp {
                 match res {
                     Ok(hits) => {
                         if self.page == Page::Mods {
-                            let noun = self.browse_packs.map_or("mods", |k| k.plural());
+                            let noun = if self.browse_modpacks { "modpacks" } else { self.browse_packs.map_or("mods", |k| k.plural()) };
                             self.status = format!("Found {} {noun}.", hits.len());
                         } else {
                             self.status.clear();
@@ -150,9 +150,8 @@ impl NebulaApp {
                         if is_import {
                             self.import_open = false;
                             self.import_path.clear();
-                        } else {
-                            self.instances = scan_instances();
                         }
+                        self.instances = scan_instances();
                         if (is_launched || is_pack || is_cancelled) && matches!(self.page, Page::Mods | Page::Instance) {
                             self.refresh_mods();
                         }

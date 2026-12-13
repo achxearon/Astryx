@@ -291,15 +291,37 @@ impl NebulaApp {
     }
 
     pub(crate) fn start_modpack_import(&mut self, source: String, ctx: egui::Context) {
-        if source.trim().is_empty() {
+        let source = source.trim().to_string();
+        if source.is_empty() {
             return;
         }
+        self.start_modpack_task("Modpack import".to_string(), move || Ok(source), ctx);
+    }
+
+    /// Downloads the newest `.mrpack` of a Modrinth modpack and imports it.
+    pub(crate) fn start_modpack_download(&mut self, project_id: String, title: String, ctx: egui::Context) {
+        let name = format!("Install {title}");
+        if self.active_launches.iter().any(|l| !l.done && l.name == name) {
+            self.status = format!("{title} is already installing.");
+            return;
+        }
+        self.start_modpack_task(name, move || modrinth::modpack_download(&project_id), ctx);
+    }
+
+    /// Runs `source` to get a modpack file or link, then imports it as a new instance.
+    fn start_modpack_task(
+        &mut self,
+        name: String,
+        source: impl FnOnce() -> Result<String> + Send + 'static,
+        ctx: egui::Context,
+    ) {
         let id = self.next_launch_id;
         self.next_launch_id += 1;
         let progress = Arc::new(Mutex::new(String::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
         self.active_launches.push(ActiveLaunch {
             id,
-            name: "Modpack import".to_string(),
+            name,
             mc_version: String::new(),
             kind: LaunchKind::Install,
             status: "Importing modpack...".to_string(),
@@ -307,39 +329,27 @@ impl NebulaApp {
             failed: None,
             cancelled: false,
             done: false,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: cancel.clone(),
             child: Arc::new(Mutex::new(None)),
             live: progress.clone(),
         });
-        let launch_idx = self.active_launches.len() - 1;
         let tx = self.launch_sender();
-        let source = source.trim().to_string();
-        let progress_clone = progress.clone();
         ctx.request_repaint();
 
-        let launch_id = id;
-        let tx = tx.clone();
-        let cancel = self.active_launches[launch_idx].cancel.clone();
         thread::spawn(move || {
-            let _ = (|| -> Result<()> {
+            let result = (|| -> Result<String> {
                 if cancel.load(Ordering::Relaxed) {
-                    let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Cancelled.".to_string()))));
-                    return Ok(());
+                    return Ok("Cancelled.".to_string());
                 }
-                let _ = tx.send((
-                    launch_id,
-                    LaunchEvent::Progress("Reading modpack...".to_string()),
-                ));
-                let pack = modpack::import(&source, &progress_clone, cancel.clone())?;
-                let _ = tx.send((
-                    launch_id,
-                    LaunchEvent::Done(Ok(format!(
-                        "Imported modpack: {} ({} / {} {})",
-                        pack.name, pack.mc_version, pack.loader, pack.loader_version
-                    ))),
-                ));
-                Ok(())
+                let _ = tx.send((id, LaunchEvent::Progress("Reading modpack...".to_string())));
+                let source = source()?;
+                let pack = modpack::import(&source, &progress, cancel.clone())?;
+                Ok(format!(
+                    "Imported modpack: {} ({} / {} {})",
+                    pack.name, pack.mc_version, pack.loader, pack.loader_version
+                ))
             })();
+            let _ = tx.send((id, LaunchEvent::Done(result)));
             ctx.request_repaint();
         });
     }

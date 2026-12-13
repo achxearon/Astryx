@@ -15,26 +15,42 @@ impl NebulaApp {
         self.ensure_topo(ctx);
         let mut go_new = false;
         let mut go_import = false;
-        ui.horizontal(|ui| {
-            page_title(ui, "Home");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(primary_button("New instance").min_size(Vec2::new(0.0, 40.0)))
-                    .clicked()
-                {
-                    go_new = true;
-                }
-                if ui
-                    .add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 40.0)))
-                    .clicked()
-                {
-                    go_import = true;
-                }
-            });
-        });
+        page_title(ui, "Home");
         ui.add_space(14.0);
 
         let last = self.last_played_instance();
+        if last.is_some() {
+            egui::Area::new(egui::Id::new("home_actions"))
+                .anchor(Align2::RIGHT_TOP, Vec2::new(-52.0, 52.0))
+                .show(ctx, |ui| {
+                    egui::Frame::none()
+                        .fill(PANEL)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .shadow(egui::epaint::Shadow {
+                            offset: Vec2::new(0.0, 8.0),
+                            blur: 24.0,
+                            spread: 0.0,
+                            color: Color32::from_black_alpha(120),
+                        })
+                        .inner_margin(egui::Margin::same(6.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(primary_button("New instance").min_size(Vec2::new(0.0, 36.0)))
+                                    .clicked()
+                                {
+                                    go_new = true;
+                                }
+                                if ui
+                                    .add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 36.0)))
+                                    .clicked()
+                                {
+                                    go_import = true;
+                                }
+                            });
+                        });
+                });
+        }
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 270.0), Sense::hover());
         self.paint_topo(ui, rect);

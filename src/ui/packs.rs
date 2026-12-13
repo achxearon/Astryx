@@ -90,16 +90,7 @@ impl NebulaApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    RichText::new("Remove").color(MUTED).size(12.5),
-                                                )
-                                                .frame(false),
-                                            )
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
+                                        if trash_button(ui, "Remove").clicked() {
                                             action = Some(PackAction::Remove(p.file.clone()));
                                         }
                                         if kind == modrinth::PackKind::Resource {

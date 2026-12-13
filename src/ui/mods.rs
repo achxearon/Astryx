@@ -4,16 +4,22 @@ impl NebulaApp {
     // ----- Browse mods -------------------------------------------------
 
     pub(crate) fn mods_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        page_title(ui, &format!("Browse {}", self.browse_packs.map_or("mods", |k| k.plural())));
+        let modpacks = self.browse_modpacks;
+        let noun = if modpacks { "modpacks" } else { self.browse_packs.map_or("mods", |k| k.plural()) };
+        page_title(ui, &format!("Browse {noun}"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            for (label, packs) in [
-                ("Mods", None),
-                ("Resource packs", Some(modrinth::PackKind::Resource)),
-                ("Shader packs", Some(modrinth::PackKind::Shader)),
+            // (label, pack type, modpacks)
+            for (label, packs, packs_mode) in [
+                ("Mods", None, false),
+                ("Modpacks", None, true),
+                ("Resource packs", Some(modrinth::PackKind::Resource), false),
+                ("Shader packs", Some(modrinth::PackKind::Shader), false),
             ] {
-                if pill(ui, label, self.browse_packs == packs).clicked() && self.browse_packs != packs {
+                let selected = self.browse_modpacks == packs_mode && (packs_mode || self.browse_packs == packs);
+                if pill(ui, label, selected).clicked() && !selected {
                     self.browse_packs = packs;
+                    self.browse_modpacks = packs_mode;
                     self.mod_results.clear();
                     self.mod_query.clear();
                     self.mod_rec_key.clear();
@@ -28,30 +34,37 @@ impl NebulaApp {
             let right = 250.0;
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.mod_query)
-                    .hint_text(format!("Search {}", self.browse_packs.map_or("mods", |k| k.plural())))
+                    .hint_text(format!("Search {noun}"))
                     .margin(Vec2::new(14.0, 12.0))
                     .desired_width((ui.available_width() - right).max(160.0)),
             );
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 search = true;
             }
-            if pill(ui, "Modrinth", !self.mod_curseforge).clicked() && self.mod_curseforge {
-                self.mod_curseforge = false;
-                self.mod_results.clear();
-            }
-            if pill(ui, "CurseForge", self.mod_curseforge).clicked() && !self.mod_curseforge {
-                self.mod_curseforge = true;
-                self.mod_results.clear();
+            // Modpacks come from Modrinth only.
+            if !modpacks {
+                if pill(ui, "Modrinth", !self.mod_curseforge).clicked() && self.mod_curseforge {
+                    self.mod_curseforge = false;
+                    self.mod_results.clear();
+                }
+                if pill(ui, "CurseForge", self.mod_curseforge).clicked() && !self.mod_curseforge {
+                    self.mod_curseforge = true;
+                    self.mod_results.clear();
+                }
             }
             if self.mod_searching {
                 ui.spinner();
             }
         });
-        if search && target.is_some() {
+        if search && (target.is_some() || modpacks) {
             self.start_mod_search(ctx.clone());
         }
 
         ui.add_space(10.0);
+        if modpacks {
+            ui.label(RichText::new("Installing a modpack creates a new instance.").color(MUTED).size(13.0));
+            ui.add_space(12.0);
+        }
         let mut choices: Vec<(String, String)> = self
             .instances
             .iter()
@@ -64,6 +77,9 @@ impl NebulaApp {
         }
         let mut target_changed = false;
         ui.horizontal(|ui| {
+            if modpacks {
+                return;
+            }
             let profile = match &target {
                 Some((dir, version, loader)) => {
                     let name = choices
@@ -103,6 +119,7 @@ impl NebulaApp {
 
         // Packs work on any instance; only mods need a loader.
         let is_vanilla = self.browse_packs.is_none()
+            && !modpacks
             && target
                 .as_ref()
                 .map(|(_, _, loader)| loader == "Vanilla")
@@ -126,16 +143,21 @@ impl NebulaApp {
             ui.add_space(10.0);
         }
 
+        // Nothing searched yet: load the most popular modpacks.
+        if modpacks && self.mod_query.trim().is_empty() && !self.mod_searching && self.mod_rec_key != "modpacks" {
+            self.mod_rec_key = "modpacks".to_string();
+            self.start_mod_search(ctx.clone());
+        }
         // Nothing searched yet: load the most popular mods for this instance.
-        if self.mod_query.trim().is_empty() && !self.mod_searching {
+        if !modpacks && self.mod_query.trim().is_empty() && !self.mod_searching {
             if let Some((dir, _, loader)) = &target {
                 let key = format!(
                     "{dir}|{}|{}|{}",
                     self.mod_curseforge,
                     self.config.cf_key().is_empty(),
-                    self.browse_packs.map_or("mods", |k| k.dir())
+                    if modpacks { "modpacks" } else { self.browse_packs.map_or("mods", |k| k.dir()) }
                 );
-                if self.mod_rec_key != key && (self.browse_packs.is_some() || loader != "Vanilla") {
+                if self.mod_rec_key != key && (modpacks || self.browse_packs.is_some() || loader != "Vanilla") {
                     self.mod_rec_key = key;
                     if !(self.mod_curseforge && self.config.cf_key().is_empty()) {
                         self.start_mod_search(ctx.clone());
@@ -147,8 +169,10 @@ impl NebulaApp {
             ui.label(
                 RichText::new(if self.mod_searching {
                     "Loading mods..."
-                } else if self.mod_curseforge && self.config.cf_key().is_empty() {
+                } else if !modpacks && self.mod_curseforge && self.config.cf_key().is_empty() {
                     "Add your CurseForge API key in Settings to browse CurseForge."
+                } else if modpacks {
+                    "No modpacks found."
                 } else {
                     match self.browse_packs {
                         Some(modrinth::PackKind::Resource) => "No resource packs found.",
@@ -172,7 +196,7 @@ impl NebulaApp {
         );
         ui.add_space(8.0);
 
-        let can_install = target.is_some() && !is_vanilla;
+        let can_install = modpacks || (target.is_some() && !is_vanilla);
         let disabled_reason = if target.is_none() {
             "Create an instance first."
         } else if is_vanilla {
@@ -182,6 +206,7 @@ impl NebulaApp {
         };
         let mut install: Option<(String, String)> = None;
         let results = self.mod_results.clone();
+        let none: Vec<modrinth::ModEntry> = Vec::new();
 
         const GAP: f32 = 12.0;
         const PAD: f32 = 12.0;
@@ -196,11 +221,11 @@ impl NebulaApp {
         for (row_i, row) in results.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
                 for hit in row {
-                    let known = match self.browse_packs {
+                    let known = if modpacks { &none } else { match self.browse_packs {
                         Some(modrinth::PackKind::Resource) => &self.installed_packs,
                         Some(modrinth::PackKind::Shader) => &self.installed_shaders,
                         None => &self.installed_mods,
-                    };
+                    } };
                     let installed = known
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
@@ -309,7 +334,11 @@ impl NebulaApp {
             });
         }
         if let Some((project_id, title)) = install {
-            self.start_mod_install(project_id, title, ctx.clone());
+            if modpacks {
+                self.start_modpack_download(project_id, title, ctx.clone());
+            } else {
+                self.start_mod_install(project_id, title, ctx.clone());
+            }
         }
     }
 }

@@ -154,7 +154,7 @@ fn download_pack_files(
 ) -> Result<()> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(120))
-        .user_agent(format!("nebula/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("astryx/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .context("failed to build http client")?;
 

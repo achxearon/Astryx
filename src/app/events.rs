@@ -145,6 +145,8 @@ impl NebulaApp {
                                 }
                             }
                         }
+                        // A finished backup or restore changes the Worlds tab.
+                        self.worlds.dir.clear();
                         if is_import {
                             self.import_open = false;
                             self.import_path.clear();

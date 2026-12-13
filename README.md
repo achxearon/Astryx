@@ -49,7 +49,7 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 - **Resource packs:** browse and install resource packs from Modrinth and CurseForge into any instance, including Vanilla.
 - **Shader packs:** browse and install shader packs from Modrinth and CurseForge into an instance's `shaderpacks` folder.
 - **Packs tab:** enable, disable, reorder and remove resource packs, and list or remove shader packs, from the instance view.
-- **Worlds tab:** lists the worlds in each instance.
+- **Worlds tab:** see each world's size and when it was last played, back it up to a zip, restore a backup or delete the world.
 - **Playtime:** tracked per instance and shown on Home, library cards and the instance page.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
 - **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. It can stay active after the launcher closes. Both options are in Settings.

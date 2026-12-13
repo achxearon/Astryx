@@ -98,6 +98,7 @@ impl NebulaApp {
                 let kind_label = match l.kind {
                     LaunchKind::Install => "Installing",
                     LaunchKind::Launch => "Launching",
+                    LaunchKind::Task => "Working",
                 };
                 let live = l.live.lock().map(|p| p.clone()).unwrap_or_default();
                 let detail = if live.is_empty() { l.progress.clone() } else { live };

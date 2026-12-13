@@ -106,6 +106,9 @@ impl NebulaApp {
             ] {
                 if pill(ui, label, self.detail_tab == tab).clicked() {
                     self.detail_tab = tab;
+                    if tab == DetailTab::Worlds {
+                        self.worlds.dir.clear();
+                    }
                     if tab == DetailTab::Packs {
                         self.refresh_packs();
                     }
@@ -118,43 +121,7 @@ impl NebulaApp {
         match self.detail_tab {
             DetailTab::Mods => self.detail_mods(ui, ctx, instance_path.as_deref()),
             DetailTab::Packs => self.detail_packs(ui, instance_path.as_deref()),
-            DetailTab::Worlds => {
-                let worlds: Vec<String> = instance_path
-                    .as_ref()
-                    .and_then(|p| std::fs::read_dir(p.join("saves")).ok())
-                    .map(|entries| {
-                        let mut names: Vec<String> = entries
-                            .filter_map(|e| e.ok())
-                            .filter(|e| e.path().is_dir())
-                            .map(|e| e.file_name().to_string_lossy().to_string())
-                            .collect();
-                        names.sort();
-                        names
-                    })
-                    .unwrap_or_default();
-                if worlds.is_empty() {
-                    ui.label(RichText::new("No worlds yet. Play once to create one.").color(MUTED));
-                } else {
-                    card_frame().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let count = worlds.len();
-                        for (i, name) in worlds.iter().enumerate() {
-                            let row = egui::Frame::none()
-                                .inner_margin(egui::Margin::symmetric(18.0, 14.0))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.label(RichText::new(name).size(15.0));
-                                });
-                            if i + 1 < count {
-                                let r = row.response.rect;
-                                ui.painter()
-                                    .hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, BORDER));
-                            }
-                        }
-                    });
-                }
-            }
+            DetailTab::Worlds => self.detail_worlds(ui, ctx, instance_path.as_deref()),
             DetailTab::Logs => {
                 let text = instance_path
                     .as_ref()

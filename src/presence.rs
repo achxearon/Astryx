@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "1581237058545127557";
-const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Nebula/main/assets/icon.png";
+const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png";
 const TICK: Duration = Duration::from_secs(3);
 /// The helper re-sends its activity this often, so it survives a Discord restart.
 const REFRESH: Duration = Duration::from_secs(15);
@@ -91,7 +91,7 @@ impl Presence {
 }
 
 fn assets() -> Value {
-    json!({ "large_image": ICON_URL, "large_text": "Nebula" })
+    json!({ "large_image": ICON_URL, "large_text": "Astryx" })
 }
 
 fn playing(name: &str, version: &str, started: u64) -> Value {
@@ -116,8 +116,8 @@ fn activity(state: &mut State) -> Value {
     let assets = assets();
     match (state.games.last(), &state.viewing) {
         (Some(g), _) => playing(&g.name, &g.version, g.started),
-        (None, Some(v)) => json!({ "details": "Browsing Nebula", "state": v, "assets": assets }),
-        (None, None) => json!({ "details": "Browsing Nebula", "assets": assets }),
+        (None, Some(v)) => json!({ "details": "Browsing Astryx", "state": v, "assets": assets }),
+        (None, None) => json!({ "details": "Browsing Astryx", "assets": assets }),
     }
 }
 
@@ -423,6 +423,6 @@ mod tests {
         let mut s = State::default();
         assert!(activity(&mut s).is_null());
         s.enabled = true;
-        assert_eq!(activity(&mut s)["details"], "Browsing Nebula");
+        assert_eq!(activity(&mut s)["details"], "Browsing Astryx");
     }
 }

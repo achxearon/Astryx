@@ -56,7 +56,7 @@ impl NebulaApp {
                 painter.text(
                     egui::pos2(rect.center().x, origin.y + size + 40.0),
                     Align2::CENTER_CENTER,
-                    "Nebula",
+                    "Astryx",
                     FontId::new(26.0, egui::FontFamily::Name("nebula_retro".into())),
                     accent().gamma_multiply(text_alpha),
                 );

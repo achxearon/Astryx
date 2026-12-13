@@ -87,7 +87,7 @@ fn client(key: &str) -> Result<reqwest::blocking::Client> {
     headers.insert("x-api-key", value);
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
-        .user_agent(format!("nebula/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("astryx/{}", env!("CARGO_PKG_VERSION")))
         .default_headers(headers)
         .build()
         .context("failed to build http client")

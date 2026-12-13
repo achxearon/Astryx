@@ -16,12 +16,63 @@ pub(crate) struct SkinState {
     chosen: Option<Vec<u8>>,
     library: Vec<(PathBuf, egui::TextureHandle)>,
     preview: Option<(bool, egui::TextureHandle)>,
+    /// The skin and the worn cape in one atlas, for the 3D model.
+    model: Option<egui::TextureHandle>,
+    model_cape: bool,
+    /// The 3D view: yaw, extra pitch, and when the user last moved it.
+    yaw: f32,
+    tilt: f32,
+    moved: f64,
+    /// Front of every cape, for the picker.
+    cape_tex: Vec<(String, egui::TextureHandle)>,
 }
 
 fn texture(ctx: &egui::Context, name: &str, png: &[u8], slim: bool) -> Option<egui::TextureHandle> {
     let img = skins::front(&skins::decode(png).ok()?, slim);
     let image = egui::ColorImage::from_rgba_unmultiplied([16, 32], img.as_raw());
     Some(ctx.load_texture(name, image, egui::TextureOptions::NEAREST))
+}
+
+/// The model atlas (skin on top, cape below) and whether it holds a cape.
+fn model_texture(ctx: &egui::Context, png: &[u8], cape: Option<&[u8]>) -> Option<(egui::TextureHandle, bool)> {
+    let mut atlas = image::RgbaImage::new(64, 96);
+    image::imageops::replace(&mut atlas, &skins::full(&skins::decode(png).ok()?), 0, 0);
+    let cape = cape.and_then(skins::cape_image);
+    if let Some(c) = &cape {
+        image::imageops::replace(&mut atlas, c, 0, 64);
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([64, 96], atlas.as_raw());
+    Some((ctx.load_texture("skin-model", image, egui::TextureOptions::NEAREST), cape.is_some()))
+}
+
+fn cape_textures(ctx: &egui::Context, account: &Account) -> Vec<(String, egui::TextureHandle)> {
+    account
+        .capes
+        .iter()
+        .filter_map(|c| {
+            let front = skins::cape_front(&skins::cape_image(c.png.as_ref()?)?);
+            let image = egui::ColorImage::from_rgba_unmultiplied([10, 16], front.as_raw());
+            Some((c.id.clone(), ctx.load_texture(format!("cape-{}", c.id), image, egui::TextureOptions::NEAREST)))
+        })
+        .collect()
+}
+
+/// A selectable tile in the cape picker; `tex` is None for "no cape".
+fn cape_tile(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, selected: bool, name: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(48.0, 72.0), Sense::click());
+    ui.painter().rect_filled(rect, Rounding::ZERO, if response.hovered() { CARD_HI } else { CARD });
+    match tex {
+        Some(t) => {
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter().image(t.id(), rect.shrink2(Vec2::new(4.0, 4.0)), uv, Color32::WHITE);
+        }
+        None => {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "None", egui::FontId::proportional(12.0), MUTED);
+        }
+    }
+    let stroke = if selected { Stroke::new(2.0_f32, accent()) } else { Stroke::new(1.0_f32, BORDER) };
+    ui.painter().rect_stroke(rect, Rounding::ZERO, stroke);
+    response.on_hover_text(name)
 }
 
 impl NebulaApp {
@@ -87,6 +138,7 @@ impl NebulaApp {
                     self.head_uuid.clear(); // reload the sidebar avatar
                 }
                 self.session = Some(account.session.clone());
+                self.skins.cape_tex = cape_textures(ctx, &account);
                 self.skins.slim = account.slim;
                 self.skins.chosen = None;
                 self.skins.preview = None;
@@ -113,21 +165,50 @@ impl NebulaApp {
         let mut change = None;
         let mut picked = None;
         ui.add_space(8.0);
+        let col_w = 360.0_f32.min(ui.available_width());
+        let left = ((ui.available_width() - col_w) / 2.0).max(0.0);
         ui.horizontal_top(|ui| {
-            let slim = self.skins.slim;
-            if self.skins.preview.as_ref().is_none_or(|p| p.0 != slim) {
-                let png = self.skins.chosen.as_ref().or(self.skins.account.as_ref().and_then(|a| a.skin.as_ref()));
-                self.skins.preview = png.and_then(|png| texture(ctx, "skin-preview", png, slim)).map(|t| (slim, t));
-            }
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(192.0, 352.0), Sense::hover());
-            ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
-            if let Some((_, t)) = &self.skins.preview {
-                let body = Rect::from_center_size(rect.center(), Vec2::new(160.0, 320.0));
-                egui::Image::new(t).paint_at(ui, body);
-            }
-            ui.add_space(14.0);
-
+            ui.add_space(left);
             ui.vertical(|ui| {
+                ui.set_width(col_w);
+                let slim = self.skins.slim;
+                if self.skins.preview.as_ref().is_none_or(|p| p.0 != slim) {
+                    let png = self.skins.chosen.as_ref().or(self.skins.account.as_ref().and_then(|a| a.skin.as_ref()));
+                    self.skins.preview = png.and_then(|png| texture(ctx, "skin-preview", png, slim)).map(|t| (slim, t));
+                    let account = self.skins.account.as_ref();
+                    let worn = account.and_then(|a| a.capes.iter().find(|c| Some(&c.id) == a.cape.as_ref()));
+                    let model = png.and_then(|png| model_texture(ctx, png, worn.and_then(|c| c.png.as_deref())));
+                    (self.skins.model, self.skins.model_cape) = match model {
+                        Some((t, cape)) => (Some(t), cape),
+                        None => (None, false),
+                    };
+                }
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(col_w, 360.0), Sense::click_and_drag());
+                ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
+                let now = ctx.input(|i| i.time);
+                if response.dragged() {
+                    let d = response.drag_delta();
+                    self.skins.yaw += d.x * 0.01;
+                    self.skins.tilt = (self.skins.tilt + d.y * 0.01).clamp(-0.25, 0.8);
+                    self.skins.moved = now;
+                } else if now - self.skins.moved > 4.0 {
+                    // Left alone, the model turns slowly again.
+                    self.skins.yaw += ctx.input(|i| i.stable_dt).min(0.1) * 0.5;
+                }
+                if response.double_clicked() {
+                    (self.skins.yaw, self.skins.tilt, self.skins.moved) = (0.4, 0.0, 0.0);
+                }
+                if response.hovered() {
+                    ctx.set_cursor_icon(if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                }
+                if let Some(t) = &self.skins.model {
+                    let pitch = (skin_model::PITCH + self.skins.tilt).clamp(0.05, 1.2);
+                    skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+                }
+                ui.label(RichText::new("Drag to rotate, double-click to reset").color(MUTED).size(12.0));
+                ui.add_space(10.0);
+
                 if busy {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -173,12 +254,16 @@ impl NebulaApp {
                     ui.add_space(8.0);
                     ui.label("Cape");
                     let mut cape = account.cape.clone();
-                    let name = account.capes.iter().find(|c| Some(&c.0) == cape.as_ref()).map_or("None", |c| c.1.as_str());
                     ui.add_enabled_ui(!busy, |ui| {
-                        egui::ComboBox::from_id_salt("cape").selected_text(name).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut cape, None, "None");
-                            for (id, alias) in &account.capes {
-                                ui.selectable_value(&mut cape, Some(id.clone()), alias);
+                        ui.horizontal_wrapped(|ui| {
+                            if cape_tile(ui, None, cape.is_none(), "No cape").clicked() {
+                                cape = None;
+                            }
+                            for c in &account.capes {
+                                let tex = self.skins.cape_tex.iter().find(|t| t.0 == c.id).map(|t| &t.1);
+                                if cape_tile(ui, tex, cape.as_ref() == Some(&c.id), &c.name).clicked() {
+                                    cape = Some(c.id.clone());
+                                }
                             }
                         });
                     });

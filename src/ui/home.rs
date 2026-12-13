@@ -76,6 +76,7 @@ impl NebulaApp {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                 match &last {
                     Some(inst) => {
+                        let running = playtime::running_instance(&inst.dir);
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
@@ -115,7 +116,14 @@ impl NebulaApp {
                         } else {
                             "Last played".to_string()
                         };
-                        ui.label(RichText::new(played).color(MUTED).size(13.0));
+                        match running {
+                            Some(started) => ui.label(
+                                RichText::new(format!("● Running · {}", playtime::since_label(started)))
+                                    .color(Color32::from_rgb(104, 217, 150))
+                                    .size(13.0),
+                            ),
+                            None => ui.label(RichText::new(played).color(MUTED).size(13.0)),
+                        };
                     }
                     None => {
                         ui.horizontal(|ui| {
@@ -217,7 +225,16 @@ impl NebulaApp {
                     FontId::proportional(13.0),
                     Color32::from_rgb(215, 215, 222),
                 );
-                if inst.playtime_secs > 0 {
+                let running = playtime::running_instance(&inst.dir);
+                if let Some(started) = running {
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 20.0, rect.top() + 68.0),
+                        Align2::LEFT_CENTER,
+                        format!("● Running · {}", playtime::since_label(started)),
+                        FontId::proportional(13.0),
+                        Color32::from_rgb(104, 217, 150),
+                    );
+                } else if inst.playtime_secs > 0 {
                     ui.painter().text(
                         egui::pos2(rect.left() + 20.0, rect.top() + 68.0),
                         Align2::LEFT_CENTER,

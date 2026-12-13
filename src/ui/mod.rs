@@ -15,6 +15,7 @@ mod packs;
 mod popups;
 mod settings;
 mod sidebar;
+mod skin_model;
 mod skins;
 pub(crate) use skins::SkinState;
 mod screenshots;

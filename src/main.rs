@@ -728,6 +728,10 @@ impl eframe::App for NebulaApp {
         if playtime::take_dirty() {
             self.instances = scan_instances();
         }
+        // Keep the "Running" labels current while a game is open.
+        if !playtime::running().is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
         if !self.upd_started {
             self.upd_started = true;
             self.check_update(ctx, false);

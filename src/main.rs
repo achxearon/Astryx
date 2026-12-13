@@ -19,6 +19,7 @@ mod packs;
 mod playtime;
 mod presence;
 mod selfupdate;
+mod skins;
 
 use anyhow::{Context, Result};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
@@ -74,6 +75,7 @@ enum Page {
     New,
     Settings,
     Instance,
+    Skin,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,6 +338,7 @@ struct NebulaApp {
     upd_started: bool,
     upd_manual: bool,
 
+    skins: ui::SkinState,
 }
 
 /// Result of a mod update check: (file name, newer version).
@@ -503,6 +506,7 @@ impl NebulaApp {
             offline_fresh: false,
             auth_pending: None,
             auth_rx: None,
+            skins: Default::default(),
             page: Page::Home,
             anim_page: Page::Home,
             page_anim_start: f64::NEG_INFINITY,
@@ -716,7 +720,9 @@ impl eframe::App for NebulaApp {
                 .iter()
                 .find_map(|file| file.path.clone())
         }) {
-            if is_modpack_file(&path) {
+            if self.page == Page::Skin && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
+                self.choose_skin(ctx, &path);
+            } else if is_modpack_file(&path) {
                 self.import_path = path.to_string_lossy().to_string();
                 self.import_open = true;
             } else {
@@ -762,6 +768,7 @@ impl eframe::App for NebulaApp {
                         Page::New => self.new_ui(ui, ctx),
                         Page::Settings => self.settings_ui(ui),
                         Page::Instance => self.instance_ui(ui, ctx),
+                        Page::Skin => self.skins_ui(ui, ctx),
                     });
             });
 

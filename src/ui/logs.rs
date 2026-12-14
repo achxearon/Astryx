@@ -11,6 +11,7 @@ const RED: Color32 = Color32::from_rgb(220, 95, 95);
 enum View {
     Log,
     Crash,
+    Jvm,
 }
 
 pub(crate) struct LogState {
@@ -20,6 +21,7 @@ pub(crate) struct LogState {
     has_log: bool,
     cut: bool,
     crash: Option<(String, Vec<logs::Line>)>,
+    jvm: Option<(String, Vec<logs::Line>)>,
     findings: Vec<logs::Finding>,
     view: View,
     filter: Filter,
@@ -34,6 +36,7 @@ impl Default for LogState {
             has_log: false,
             cut: false,
             crash: None,
+            jvm: None,
             findings: Vec::new(),
             view: View::Log,
             filter: Filter::All,
@@ -45,14 +48,20 @@ impl Default for LogState {
 fn load(instance: &Path, key: String, previous: &LogState) -> LogState {
     let log = logs::load_log(instance);
     let crash = logs::load_crash(instance);
+    let jvm = logs::load_jvm_crash(instance);
     let log_text = log.as_ref().map(|(lines, _)| join(lines)).unwrap_or_default();
     let crash_text = crash.as_ref().map(|c| c.text.clone()).unwrap_or_default();
+    let mut findings = logs::diagnose(&log_text, &crash_text);
+    if let Some(report) = &jvm {
+        findings.insert(0, logs::diagnose_jvm(&report.text));
+    }
     LogState {
         dir: key,
         has_log: log.is_some(),
         cut: log.as_ref().is_some_and(|(_, cut)| *cut),
         lines: log.map(|(lines, _)| lines).unwrap_or_default(),
-        findings: logs::diagnose(&log_text, &crash_text),
+        findings,
+        jvm: jvm.map(|c| (c.name, logs::parse(&c.text))),
         crash: crash.map(|c| (c.name, logs::parse(&c.text))),
         view: previous.view,
         filter: previous.filter,
@@ -75,6 +84,9 @@ impl NebulaApp {
         if state.view == View::Crash && state.crash.is_none() {
             state.view = View::Log;
         }
+        if state.view == View::Jvm && state.jvm.is_none() {
+            state.view = View::Log;
+        }
 
         ui.horizontal(|ui| {
             if pill(ui, "Log", state.view == View::Log).clicked() {
@@ -83,13 +95,19 @@ impl NebulaApp {
             if state.crash.is_some() && pill(ui, "Crash report", state.view == View::Crash).clicked() {
                 state.view = View::Crash;
             }
+            if state.jvm.is_some() && pill(ui, "Java crash", state.view == View::Jvm).clicked() {
+                state.view = View::Jvm;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(ghost_button("Reload")).clicked() {
                     state.dir.clear();
                 }
                 if ui.add(ghost_button("Open folder")).clicked() {
-                    let folder = if state.view == View::Crash { "crash-reports" } else { "logs" };
-                    let target = path.join(folder);
+                    let target = match state.view {
+                        View::Log => path.join("logs"),
+                        View::Crash => path.join("crash-reports"),
+                        View::Jvm => path.to_path_buf(),
+                    };
                     let _ = std::fs::create_dir_all(&target);
                     open_path(&target);
                 }
@@ -113,16 +131,18 @@ impl NebulaApp {
             ui.add_space(8.0);
         }
 
-        let lines: &[logs::Line] = match (&state.view, &state.crash) {
-            (View::Crash, Some((_, lines))) => lines,
-            _ => &state.lines,
+        let report = match state.view {
+            View::Log => None,
+            View::Crash => state.crash.as_ref(),
+            View::Jvm => state.jvm.as_ref(),
         };
+        let lines: &[logs::Line] = report.map_or(&state.lines, |(_, lines)| lines);
         if state.view == View::Log && !state.has_log {
             ui.label(RichText::new("No log yet. Launch the game to create one.").color(MUTED));
             return;
         }
 
-        let crash_view = state.view == View::Crash;
+        let crash_view = state.view != View::Log;
         ui.horizontal(|ui| {
             if !crash_view {
                 for (label, filter) in [("All", Filter::All), ("Warnings", Filter::Warnings), ("Errors", Filter::Errors)] {

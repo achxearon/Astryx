@@ -169,6 +169,10 @@ impl NebulaApp {
             child: Arc::new(Mutex::new(None)),
             live: progress.clone(),
         });
+        if self.config.launch_animation {
+            let game_dir = launch::instance_dir(&dir).unwrap_or_default();
+            self.blackhole = Some(ui::BlackHole::new(id, ctx.input(|i| i.time), game_dir));
+        }
         let launch_idx = self.active_launches.len() - 1;
         let tx = self.launch_sender();
         let (win_w, win_h) = (self.config.window_width, self.config.window_height);

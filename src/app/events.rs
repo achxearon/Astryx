@@ -134,7 +134,12 @@ impl NebulaApp {
                                             launch.child.clone(),
                                         );
                                     }
-                                    if msg == "Launched." && self.config.close_after_launch {
+                                    // With the launch animation on screen, it closes the
+                                    // launcher itself once the game window is open.
+                                    if msg == "Launched."
+                                        && self.config.close_after_launch
+                                        && self.blackhole.is_none()
+                                    {
                                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                                     }
                                 }

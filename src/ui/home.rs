@@ -194,7 +194,7 @@ impl NebulaApp {
                     Vec2::new(card_w, card_h),
                 );
                 let card = ui.interact(rect, ui.id().with(("card", &inst.dir)), Sense::click());
-                let fill = if card.hovered() { CARD_HI } else { CARD };
+                let fill = hover_fill(ui, card.id.with("hv"), card.hovered());
                 ui.painter().add(egui::epaint::Shadow {
                     offset: Vec2::new(0.0, 6.0),
                     blur: 18.0,

@@ -6,6 +6,7 @@ mod auth;
 mod avatar;
 mod config;
 mod curseforge;
+mod export;
 mod fsutil;
 mod instance;
 mod java;
@@ -66,13 +67,14 @@ fn lighten(c: Color32, by: u8) -> Color32 {
         c.b().saturating_add(by),
     )
 }
-const BG: Color32 = Color32::from_rgb(10, 10, 12);
-const PANEL: Color32 = Color32::from_rgb(10, 10, 12);
-const CARD: Color32 = Color32::from_rgba_premultiplied(18, 18, 24, 205);
-const CARD_HI: Color32 = Color32::from_rgba_premultiplied(32, 32, 40, 225);
-const BORDER: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
-const TEXT: Color32 = Color32::from_rgb(236, 236, 241);
-const MUTED: Color32 = Color32::from_rgb(152, 152, 160);
+const BG: Color32 = Color32::from_rgb(8, 8, 10);
+const PANEL: Color32 = Color32::from_rgb(15, 15, 19);
+const CARD: Color32 = Color32::from_rgba_premultiplied(22, 22, 28, 225);
+const CARD_HI: Color32 = Color32::from_rgba_premultiplied(36, 36, 45, 235);
+const BORDER: Color32 = Color32::from_rgb(40, 40, 48);
+const BORDER_HI: Color32 = Color32::from_rgb(66, 66, 78);
+const TEXT: Color32 = Color32::from_rgb(238, 238, 243);
+const MUTED: Color32 = Color32::from_rgb(145, 145, 156);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -97,31 +99,9 @@ enum DetailTab {
 
 /// Window icon: the 10x10 spiral galaxy used as the brand mark, scaled up.
 fn app_icon() -> egui::IconData {
-    const G: [&str; 10] = [
-        "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
-        "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
-    ];
-    const SCALE: usize = 12;
-    const SIZE: usize = 10 * SCALE;
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for (y, row) in G.iter().enumerate() {
-        for (x, ch) in row.bytes().enumerate() {
-            let c: [u8; 4] = match ch {
-                b'w' => [255, 255, 255, 255],
-                b'l' => [167, 139, 250, 255],
-                b'm' => [124, 58, 237, 255],
-                b'd' => [76, 29, 149, 255],
-                _ => continue,
-            };
-            for dy in 0..SCALE {
-                for dx in 0..SCALE {
-                    let i = ((y * SCALE + dy) * SIZE + x * SCALE + dx) * 4;
-                    rgba[i..i + 4].copy_from_slice(&c);
-                }
-            }
-        }
-    }
-    egui::IconData { rgba, width: SIZE as u32, height: SIZE as u32 }
+    const SCALE: usize = 4;
+    let side = (ui::LOGO * SCALE) as u32;
+    egui::IconData { rgba: ui::icon_rgba(SCALE), width: side, height: side }
 }
 
 fn main() -> eframe::Result<()> {
@@ -191,9 +171,9 @@ fn setup_style(ctx: &egui::Context) {
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
     visuals.widgets.inactive.rounding = Rounding::ZERO;
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(38, 38, 43);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(38, 38, 43);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent_dim());
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(40, 40, 48);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(40, 40, 48);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent());
     visuals.widgets.hovered.rounding = Rounding::ZERO;
     visuals.widgets.active.bg_fill = accent_dim();
     visuals.widgets.active.weak_bg_fill = accent_dim();
@@ -204,6 +184,7 @@ fn setup_style(ctx: &egui::Context) {
     visuals.widgets.open.rounding = Rounding::ZERO;
 
     style.visuals = visuals;
+    style.animation_time = 0.14;
     style.spacing.item_spacing = Vec2::new(12.0, 10.0);
     style.spacing.button_padding = Vec2::new(16.0, 8.0);
     style.spacing.interact_size = Vec2::new(44.0, 28.0);
@@ -241,7 +222,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 fn primary_button(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).color(Color32::WHITE).strong())
         .fill(accent_dim())
-        .stroke(Stroke::NONE)
+        .stroke(Stroke::new(1.0_f32, lerp_color(accent_dim(), accent(), 0.55)))
         .rounding(Rounding::ZERO)
         .min_size(Vec2::new(0.0, 34.0))
 }
@@ -249,7 +230,7 @@ fn primary_button(text: &str) -> egui::Button<'static> {
 fn ghost_button(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).color(TEXT).strong())
         .fill(CARD_HI)
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 53)))
+        .stroke(Stroke::new(1.0_f32, BORDER_HI))
         .rounding(Rounding::ZERO)
         .min_size(Vec2::new(0.0, 34.0))
 }
@@ -298,6 +279,7 @@ struct NebulaApp {
     page: Page,
     anim_page: Page,
     page_anim_start: f64,
+    page_dir: f32,
     config: Config,
     instances: Vec<instance::InstanceSummary>,
     mods_instance: Option<String>,
@@ -349,6 +331,7 @@ struct NebulaApp {
     upd_manual: bool,
 
     skins: ui::SkinState,
+    blackhole: Option<ui::BlackHole>,
     worlds: ui::WorldState,
     servers: ui::ServerState,
     shots: ui::ShotState,
@@ -524,6 +507,7 @@ impl NebulaApp {
             auth_pending: None,
             auth_rx: None,
             skins: Default::default(),
+            blackhole: None,
             worlds: Default::default(),
             servers: Default::default(),
             shots: Default::default(),
@@ -531,6 +515,7 @@ impl NebulaApp {
             page: Page::Home,
             anim_page: Page::Home,
             page_anim_start: f64::NEG_INFINITY,
+            page_dir: 1.0,
             config: config.clone(),
             instances: scan_instances(),
             mods_instance: None,
@@ -760,9 +745,18 @@ impl eframe::App for NebulaApp {
         self.bottom_bar(ctx);
         self.sidebar(ctx);
         self.launch_panel(ctx);
+        self.blackhole_overlay(ctx);
 
         let now = ctx.input(|i| i.time);
         if self.page != self.anim_page {
+            let rank = |p: Page| match p {
+                Page::Home => 0,
+                Page::Instance | Page::New => 1,
+                Page::Mods => 2,
+                Page::Skin => 3,
+                Page::Settings => 4,
+            };
+            self.page_dir = if rank(self.page) >= rank(self.anim_page) { 1.0 } else { -1.0 };
             self.anim_page = self.page;
             self.page_anim_start = now;
         }
@@ -776,7 +770,7 @@ impl eframe::App for NebulaApp {
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(30.0, 24.0)))
             .show(ctx, |ui| {
                 ui.set_opacity(eased);
-                ui.add_space((1.0 - eased) * 14.0);
+                let dx = self.page_dir * (1.0 - eased) * 36.0;
                 // Card grids size themselves from the width, so a scrollbar that
                 // comes and goes would resize them every frame.
                 let bar = if matches!(self.page, Page::Home | Page::Mods) {
@@ -787,13 +781,15 @@ impl eframe::App for NebulaApp {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(bar)
-                    .show(ui, |ui| match self.page {
-                        Page::Home => self.home_ui(ui, ctx),
-                        Page::Mods => self.mods_ui(ui, ctx),
-                        Page::New => self.new_ui(ui, ctx),
-                        Page::Settings => self.settings_ui(ui),
-                        Page::Instance => self.instance_ui(ui, ctx),
-                        Page::Skin => self.skins_ui(ui, ctx),
+                    .show(ui, |ui| {
+                        ui::slide_in(ui, dx, |ui| match self.page {
+                            Page::Home => self.home_ui(ui, ctx),
+                            Page::Mods => self.mods_ui(ui, ctx),
+                            Page::New => self.new_ui(ui, ctx),
+                            Page::Settings => self.settings_ui(ui),
+                            Page::Instance => self.instance_ui(ui, ctx),
+                            Page::Skin => self.skins_ui(ui, ctx),
+                        })
                     });
             });
 

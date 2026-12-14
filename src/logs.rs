@@ -133,6 +133,57 @@ pub fn load_crash(instance: &Path) -> Option<Report> {
     Some(Report { name: newest.file_name()?.to_string_lossy().into_owned(), text })
 }
 
+/// The newest `hs_err_pid*.log`, which Java writes into the instance folder
+/// when the JVM itself crashes. The cause is at the top, so the start is read.
+pub fn load_jvm_crash(instance: &Path) -> Option<Report> {
+    let newest = fs::read_dir(instance)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("hs_err_pid") && name.ends_with(".log")
+        })
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())?
+        .path();
+    let mut bytes = Vec::new();
+    File::open(&newest).ok()?.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    // The memory map at the end can be very long.
+    if let Some((end, _)) = text.match_indices('\n').nth(MAX_LINES - 1) {
+        text.truncate(end);
+    }
+    Some(Report { name: newest.file_name()?.to_string_lossy().into_owned(), text })
+}
+
+/// Explains a JVM crash from the "Problematic frame" in its report.
+pub fn diagnose_jvm(report: &str) -> Finding {
+    if let Some(line) = first_line(report, "insufficient memory").or_else(|| first_line(report, "Native memory allocation")) {
+        return finding(
+            "Java ran out of system memory",
+            "The computer had no memory left for Java. Close other programs, or lower the memory limit so the rest of the system has room.",
+            Some(line),
+        );
+    }
+    let frame = report
+        .lines()
+        .skip_while(|l| !l.contains("Problematic frame:"))
+        .nth(1)
+        .map(|l| l.trim_start_matches('#').trim())
+        .filter(|l| !l.is_empty());
+    let lower = frame.unwrap_or_default().to_lowercase();
+    let has = |names: &[&str]| names.iter().any(|n| lower.contains(n));
+    let explanation = if has(&["libgl", "_dri.so", "libgallium", "libvulkan", "libnvidia", "nvoglv", "atio6axx", "ig9icd", "igxelpicd"]) {
+        "The crash happened inside the graphics driver. Update the system or driver, and try without shaders and rendering mods."
+    } else if has(&["openal"]) {
+        "The crash happened inside the audio library. Check the sound device, or try another audio output."
+    } else if lower.starts_with("c ") {
+        "The crash happened inside a native library, named in the line below. Remove or update the mod or overlay that uses it."
+    } else {
+        "The crash happened inside Java. Try a newer Java build of the same version, and remove recently added mods."
+    };
+    finding("Java itself crashed", explanation, frame)
+}
+
 // ----- Explanations --------------------------------------------------------
 
 fn first_line<'a>(text: &'a str, needle: &str) -> Option<&'a str> {
@@ -343,6 +394,16 @@ mod tests {
         assert_eq!(found[1].title, "What the game was doing");
         assert_eq!(found[1].evidence.as_deref(), Some("Description: Exception ticking world"));
         assert!(titles("", "Suspected Mods: None\n").is_empty());
+    }
+
+    #[test]
+    fn explains_jvm_crashes() {
+        let driver = "#\n# Problematic frame:\n# C  [libgallium-25.so+0x1234]\n#\n";
+        let found = diagnose_jvm(driver);
+        assert!(found.explanation.contains("graphics driver"));
+        assert_eq!(found.evidence.as_deref(), Some("C  [libgallium-25.so+0x1234]"));
+        let memory = "# There is insufficient memory for the Java Runtime Environment to continue.\n";
+        assert_eq!(diagnose_jvm(memory).title, "Java ran out of system memory");
     }
 
     #[test]

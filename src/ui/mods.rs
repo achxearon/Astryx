@@ -248,7 +248,7 @@ impl NebulaApp {
                     painter.rect_filled(
                         rect,
                         Rounding::ZERO,
-                        if card.hovered() { CARD_HI } else { CARD },
+                        hover_fill(ui, card.id.with("hv"), card.hovered()),
                     );
                     painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
 

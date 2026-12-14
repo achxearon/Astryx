@@ -75,6 +75,8 @@ impl NebulaApp {
         setting_toggle(ui, "Minecraft version cover art", &mut self.config.show_cover_art);
         ui.add_space(6.0);
         setting_toggle(ui, "Intro animation", &mut self.config.show_intro);
+        ui.add_space(6.0);
+        setting_toggle(ui, "Launch animation", &mut self.config.launch_animation);
         ui.add_space(12.0);
         if ui
             .add(ghost_button("Reset appearance").min_size(Vec2::new(0.0, 34.0)))

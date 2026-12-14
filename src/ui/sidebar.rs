@@ -71,12 +71,12 @@ impl NebulaApp {
                 let bar = ui.max_rect();
                 let cy = bar.center().y + 4.0;
                 let icon = Rect::from_center_size(
-                    egui::pos2(bar.left() + MARGIN + 10.0, cy),
-                    Vec2::splat(20.0),
+                    egui::pos2(bar.left() + MARGIN + 14.0, cy),
+                    Vec2::splat(32.0),
                 );
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(icon), |ui| brand_icon(ui, 2.0));
+                brand_icon(ui, icon);
                 ui.painter().text(
-                    egui::pos2(icon.right() + 8.0, cy),
+                    egui::pos2(icon.right() + 6.0, cy),
                     Align2::LEFT_CENTER,
                     "Astryx",
                     FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into())),
@@ -145,12 +145,21 @@ impl NebulaApp {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     let selected = self.page == target
                         || (target == Page::Home && self.page == Page::Instance);
-                    if selected {
-                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD_HI);
-                    } else if response.hovered() {
-                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
+                    let sel_t = ctx.animate_bool_with_time(id.with(("sel", text)), selected, 0.16);
+                    let hov_t = ctx.animate_bool_with_time(id.with(("hov", text)), response.hovered(), 0.12);
+                    if hov_t > 0.0 {
+                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD.gamma_multiply(hov_t));
                     }
-                    let color = if selected { TEXT } else { MUTED };
+                    if sel_t > 0.0 {
+                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD_HI.gamma_multiply(sel_t));
+                        let h = rect.height() * sel_t;
+                        let bar = Rect::from_center_size(
+                            egui::pos2(rect.left() + 1.0, rect.center().y),
+                            Vec2::new(2.0, h),
+                        );
+                        ui.painter().rect_filled(bar, Rounding::ZERO, accent());
+                    }
+                    let color = lerp_color(MUTED, TEXT, sel_t.max(hov_t * 0.6));
                     nav_icon(ui.painter(), target, egui::pos2(icon_x, rect.center().y), color);
                     ui.painter().text(
                         egui::pos2(text_x, rect.center().y),
@@ -175,8 +184,9 @@ impl NebulaApp {
                 let account = ui
                     .interact(rect, id.with("account"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if account.hovered() {
-                    ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
+                let acc_t = ctx.animate_bool_with_time(id.with("acc-hov"), account.hovered(), 0.12);
+                if acc_t > 0.0 {
+                    ui.painter().rect_filled(rect, Rounding::ZERO, CARD.gamma_multiply(acc_t));
                 }
                 paint_head(
                     ui,

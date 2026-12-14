@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod blackhole;
+pub(crate) use blackhole::{icon_rgba, BlackHole, LOGO};
 mod detail;
 mod home;
 mod intro;
@@ -52,38 +54,16 @@ pub(super) fn scrim(ui: &egui::Ui, rect: Rect, base: u8) {
     }
 }
 
-/// Pixel-art logo, one char per pixel: w white, l accent, m accent shade, d deep violet.
-const ICON_GRID: [&str; 10] = [
-    "..........", "....mmddd.", "...ml....d", "...ll.....", "...lww....",
-    "....wwl...", ".....ll...", "d....lm...", ".dddmm....", "..........",
-];
-
-fn icon_color(ch: u8) -> Option<Color32> {
-    match ch {
-        b'w' => Some(Color32::WHITE),
-        b'l' => Some(accent()),
-        b'm' => Some(accent_dim()),
-        b'd' => Some(Color32::from_rgb(76, 29, 149)),
-        _ => None,
-    }
-}
-
-fn brand_icon(ui: &mut egui::Ui, px: f32) {
-    const G: [&str; 10] = ICON_GRID;
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(px * 10.0), Sense::hover());
-    for (y, row) in G.iter().enumerate() {
-        for (x, ch) in row.bytes().enumerate() {
-            let c = match ch {
-                b'w' => Color32::WHITE,
-                b'l' => accent(),
-                b'm' => accent_dim(),
-                b'd' => Color32::from_rgb(76, 29, 149),
-                _ => continue,
-            };
-            let min = rect.min + Vec2::new(x as f32 * px, y as f32 * px);
-            ui.painter().rect_filled(Rect::from_min_size(min, Vec2::splat(px)), Rounding::ZERO, c);
-        }
-    }
+/// The black hole logo in the current accent colour, filling `rect`.
+fn brand_icon(ui: &egui::Ui, rect: Rect) {
+    let id = egui::Id::new(("brand-logo", accent(), accent_dim()));
+    let tex = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let tex = ui.ctx().load_texture("brand-logo", blackhole::logo(), egui::TextureOptions::NEAREST);
+        ui.ctx().data_mut(|d| d.insert_temp(id, tex.clone()));
+        tex
+    });
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
 }
 
 /// Lays out a single line of text, truncated with an ellipsis to `width`.
@@ -137,10 +117,34 @@ fn paint_head(ui: &egui::Ui, head: &Option<egui::TextureHandle>, rect: Rect, ini
     }
 }
 
+/// Runs `add` in a copy of the available area shifted sideways by `dx`.
+/// Always wraps, so widget ids stay the same while the slide runs.
+pub(crate) fn slide_in<R>(ui: &mut egui::Ui, dx: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let rect = ui.available_rect_before_wrap().translate(Vec2::new(dx, 0.0));
+    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), add).inner
+}
+
+/// Card fill that fades between `CARD` and `CARD_HI` while hovering.
+fn hover_fill(ui: &egui::Ui, id: egui::Id, hovered: bool) -> Color32 {
+    let t = ui.ctx().animate_bool_with_time(id, hovered, 0.12);
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    Color32::from_rgba_premultiplied(
+        mix(CARD.r(), CARD_HI.r()),
+        mix(CARD.g(), CARD_HI.g()),
+        mix(CARD.b(), CARD_HI.b()),
+        mix(CARD.a(), CARD_HI.a()),
+    )
+}
+
 fn section_title(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(24.0);
-    ui.label(RichText::new(text).size(18.0).strong());
-    ui.add_space(6.0);
+    ui.add_space(26.0);
+    ui.horizontal(|ui| {
+        let (bar, _) = ui.allocate_exact_size(Vec2::new(3.0, 18.0), Sense::hover());
+        ui.painter().rect_filled(bar, Rounding::ZERO, accent());
+        ui.add_space(4.0);
+        ui.label(RichText::new(text).size(18.0).strong());
+    });
+    ui.add_space(8.0);
 }
 
 fn setting_toggle(ui: &mut egui::Ui, label: &str, on: &mut bool) {
@@ -157,7 +161,7 @@ fn page_title(ui: &mut egui::Ui, text: &str) {
 }
 
 fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(MUTED).size(13.0));
+    ui.label(RichText::new(text.to_uppercase()).color(MUTED).size(11.5).strong());
 }
 
 fn pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
@@ -167,7 +171,7 @@ fn pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
     ui.add(
         egui::Button::new(text)
             .fill(if selected { CARD_HI } else { Color32::TRANSPARENT })
-            .stroke(Stroke::NONE)
+            .stroke(if selected { Stroke::new(1.0_f32, accent_dim()) } else { Stroke::NONE })
             .rounding(Rounding::ZERO)
             .min_size(Vec2::new(0.0, 34.0)),
     )

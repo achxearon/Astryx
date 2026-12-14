@@ -60,7 +60,7 @@ fn cape_textures(ctx: &egui::Context, account: &Account) -> Vec<(String, egui::T
 /// A selectable tile in the cape picker; `tex` is None for "no cape".
 fn cape_tile(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, selected: bool, name: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(48.0, 72.0), Sense::click());
-    ui.painter().rect_filled(rect, Rounding::ZERO, if response.hovered() { CARD_HI } else { CARD });
+    ui.painter().rect_filled(rect, Rounding::ZERO, hover_fill(ui, response.id.with("hv"), response.hovered()));
     match tex {
         Some(t) => {
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));

@@ -1,4 +1,5 @@
 use super::*;
+use crate::export;
 
 impl NebulaApp {
     // ----- Instance detail --------------------------------------------
@@ -104,8 +105,10 @@ impl NebulaApp {
         });
         ui.add_space(10.0);
 
+        let mut tab_fade = 1.0_f32;
+        let mut tab_idx = 0usize;
         ui.horizontal(|ui| {
-            for (tab, label) in [
+            for (i, (tab, label)) in [
                 (DetailTab::Mods, "Mods"),
                 (DetailTab::Packs, "Packs"),
                 (DetailTab::Worlds, "Worlds"),
@@ -113,7 +116,19 @@ impl NebulaApp {
                 (DetailTab::Screenshots, "Screenshots"),
                 (DetailTab::Logs, "Logs"),
                 (DetailTab::Settings, "Settings"),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let fade = ctx.animate_bool_with_time(
+                    egui::Id::new(("detail-tab", label)),
+                    self.detail_tab == tab,
+                    0.18,
+                );
+                if self.detail_tab == tab {
+                    tab_fade = fade;
+                    tab_idx = i;
+                }
                 if pill(ui, label, self.detail_tab == tab).clicked() {
                     self.detail_tab = tab;
                     if tab == DetailTab::Worlds {
@@ -137,7 +152,17 @@ impl NebulaApp {
         ui.add_space(10.0);
 
         let instance_path = launch::instance_dir(&dir).ok();
-        match self.detail_tab {
+        let base_opacity = ui.opacity();
+        ui.set_opacity(base_opacity * tab_fade);
+        let dir_key = egui::Id::new("detail-tab-dir");
+        let (prev_idx, mut tab_dir): (usize, f32) =
+            ctx.data(|d| d.get_temp(dir_key)).unwrap_or((tab_idx, 1.0));
+        if tab_idx != prev_idx {
+            tab_dir = if tab_idx > prev_idx { 1.0 } else { -1.0 };
+        }
+        ctx.data_mut(|d| d.insert_temp(dir_key, (tab_idx, tab_dir)));
+        let tab_dx = tab_dir * (1.0 - tab_fade) * 28.0;
+        slide_in(ui, tab_dx, |ui| match self.detail_tab {
             DetailTab::Mods => self.detail_mods(ui, ctx, instance_path.as_deref()),
             DetailTab::Packs => self.detail_packs(ui, instance_path.as_deref()),
             DetailTab::Worlds => self.detail_worlds(ui, ctx, instance_path.as_deref()),
@@ -304,6 +329,30 @@ impl NebulaApp {
                             }
                             ui.small("Copies mods, worlds and settings. Playtime and logs start empty.");
                         });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(!self.is_any_launch_active(), ghost_button("Export .mrpack"))
+                                .clicked()
+                            {
+                                let file = format!("{}.mrpack", instance::slugify(&inst.name));
+                                if let Some(mut out) = rfd::FileDialog::new()
+                                    .set_title("Export modpack")
+                                    .add_filter("Modrinth pack", &["mrpack"])
+                                    .set_file_name(file)
+                                    .save_file()
+                                {
+                                    if !out.extension().is_some_and(|x| x.eq_ignore_ascii_case("mrpack")) {
+                                        out.as_mut_os_string().push(".mrpack");
+                                    }
+                                    let source = dir.clone();
+                                    self.world_task(format!("Export {}", inst.name), ctx, move |progress| {
+                                        export::export(&source, &out, progress)
+                                    });
+                                }
+                            }
+                            ui.small("Mods, packs and configs. Worlds are not included.");
+                        });
                         ui.add_space(10.0);
                         ui.label(RichText::new("Danger zone").color(MUTED).size(11.0).strong());
                         ui.add_space(4.0);
@@ -324,8 +373,9 @@ impl NebulaApp {
                         );
                     });
             }
-        }
+        });
 
+        ui.set_opacity(base_opacity);
         if play {
             self.start_instance(dir.clone(), ctx.clone());
         }

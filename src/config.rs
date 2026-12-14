@@ -103,6 +103,9 @@ pub struct Config {
     /// Logo splash on startup.
     #[serde(default = "default_true")]
     pub show_intro: bool,
+    /// Black hole animation while an instance starts.
+    #[serde(default = "default_true")]
+    pub launch_animation: bool,
 }
 
 impl Default for Config {
@@ -125,6 +128,7 @@ impl Default for Config {
             discord_presence: true,
             keep_presence: true,
             show_intro: true,
+            launch_animation: true,
         }
     }
 }

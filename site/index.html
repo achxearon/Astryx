@@ -65,56 +65,34 @@
     </section>
 
     <section class="section" id="why">
-      <div class="container why-grid">
+      <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow"><span>01</span> Why Astryx</p>
-          <h2>Built to get out of the way.</h2>
-          <p class="lead">No web wrapper, no noise. Just the tools to get from desktop to playing, then stay out of the way.</p>
+          <h2>Made to get out of the way.</h2>
+          <p class="lead">No web wrapper, no noise. Just the tools you need to play.</p>
         </div>
-        <ol class="why-list reveal">
-          <li class="why-item">
-            <span class="num">01</span>
-            <div>
-              <h3>Native speed, not a browser</h3>
-              <p>Written in Rust with egui, so it opens quickly and stays light. No bundled web engine, no wrapper.</p>
-            </div>
-          </li>
-          <li class="why-item">
-            <span class="num">02</span>
-            <div>
-              <h3>All your mods in one place</h3>
-              <p>Search Modrinth and CurseForge, install dependencies automatically, and manage mods, resource packs and shaders per instance.</p>
-            </div>
-          </li>
-          <li class="why-item">
-            <span class="num">03</span>
-            <div>
-              <h3>Every loader, automatic Java</h3>
-              <p>Fabric, Quilt, NeoForge and Forge. Astryx picks the Java version each Minecraft version needs, and downloads a Temurin JRE if it is missing.</p>
-            </div>
-          </li>
-          <li class="why-item">
-            <span class="num">04</span>
-            <div>
-              <h3>Instances stay separate</h3>
-              <p>Each instance has its own folder, mods, Java path and memory limit, so one pack cannot break another.</p>
-            </div>
-          </li>
-          <li class="why-item">
-            <span class="num">05</span>
-            <div>
-              <h3>Updates and backups built in</h3>
-              <p>World backups to zip, <code>.mrpack</code> imports, and in-place self-updates checked with SHA-1 and file size.</p>
-            </div>
-          </li>
-          <li class="why-item">
-            <span class="num">06</span>
-            <div>
-              <h3>Open source and free</h3>
-              <p>MIT licensed. Read the source, build it yourself, or use the Linux and Windows releases.</p>
-            </div>
-          </li>
-        </ol>
+        <div class="why-box reveal">
+          <article class="why-card">
+            <span class="ico" data-icon="bolt"></span>
+            <h3>Fast and native</h3>
+            <p>Written in Rust with egui. It opens quickly and stays light.</p>
+          </article>
+          <article class="why-card">
+            <span class="ico" data-icon="folder"></span>
+            <h3>Everything in one window</h3>
+            <p>Mods, modpacks, loaders, Java, worlds and backups. No extra tools.</p>
+          </article>
+          <article class="why-card">
+            <span class="ico" data-icon="update"></span>
+            <h3>Updates itself</h3>
+            <p>Checks GitHub Releases at startup and installs the new version in place.</p>
+          </article>
+          <article class="why-card">
+            <span class="ico" data-icon="world"></span>
+            <h3>Open source</h3>
+            <p>MIT licensed. Read the code, or use the builds for Linux and Windows.</p>
+          </article>
+        </div>
       </div>
     </section>
 

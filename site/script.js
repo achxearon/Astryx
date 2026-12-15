@@ -104,6 +104,18 @@
     });
   });
 
+  /* ---------- Release version ---------- */
+  var versionEls = document.querySelectorAll("[data-release-version]");
+  if (versionEls.length && window.fetch) {
+    fetch("https://api.github.com/repos/achxearon/Astryx/releases/latest")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.tag_name) return;
+        versionEls.forEach(function (el) { el.textContent = data.tag_name; });
+      })
+      .catch(function () {});
+  }
+
   /* ---------- Pixel icons ---------- */
   var ICONS = {
     account: [

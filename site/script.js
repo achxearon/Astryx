@@ -19,7 +19,7 @@
   }
 
   /* ---------- Active nav link ---------- */
-  var sections = ["screenshots", "features", "download"].map(function (id) {
+  var sections = ["why", "screenshots", "features", "download"].map(function (id) {
     return document.getElementById(id);
   }).filter(Boolean);
   var navAnchors = links ? Array.prototype.slice.call(links.querySelectorAll('a[href^="#"]')) : [];

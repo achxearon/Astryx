@@ -294,6 +294,45 @@ img { max-width: 100%; display: block; }
   max-width: 560px;
 }
 
+/* Why Astryx */
+.why-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 56px;
+  align-items: start;
+}
+.why-grid .section-head {
+  margin-bottom: 0;
+  position: sticky;
+  top: 96px;
+}
+.why-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.why-item {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  padding: 22px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.why-item .num { padding-top: 5px; }
+.why-item h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: #f5f4f9;
+}
+.why-item p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--muted);
+}
+
 /* Screenshots */
 .shots {
   display: grid;
@@ -544,6 +583,8 @@ img { max-width: 100%; display: block; }
   .hero-grid { grid-template-columns: 1fr; gap: 48px; }
   .hero-copy { max-width: 560px; }
   .features { grid-template-columns: repeat(2, 1fr); }
+  .why-grid { grid-template-columns: 1fr; gap: 36px; }
+  .why-grid .section-head { position: static; }
   .shots { grid-template-columns: repeat(2, 1fr); }
   .shot-hero { grid-column: span 2; grid-row: auto; }
   .shot-hero img { aspect-ratio: 16 / 10; }

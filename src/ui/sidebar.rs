@@ -27,7 +27,7 @@ fn nav_icon(painter: &egui::Painter, page: Page, c: egui::Pos2, color: Color32) 
                 painter.rect_stroke(square, Rounding::ZERO, stroke);
             }
         }
-        Page::Skin => {
+        Page::Account => {
             let head = Rect::from_center_size(at(0.0, -4.0), Vec2::splat(7.0));
             painter.rect_stroke(head, Rounding::ZERO, stroke);
             line(at(-7.0, 8.0), at(-7.0, 2.0));
@@ -60,7 +60,6 @@ impl NebulaApp {
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_else(|| "?".to_string());
         let label = name.clone().unwrap_or_else(|| "Sign in".to_string());
-        let mut open_accounts = false;
 
         // Brand sits in the top-left corner, outside the floating island.
         egui::TopBottomPanel::top("brand")
@@ -135,7 +134,7 @@ impl NebulaApp {
                 let items = [
                     (Page::Home, "Home"),
                     (Page::Mods, "Browse mods"),
-                    (Page::Skin, "Skin"),
+                    (Page::Account, "Accounts"),
                     (Page::Settings, "Settings"),
                 ];
                 for (i, (target, text)) in items.into_iter().enumerate() {
@@ -202,12 +201,8 @@ impl NebulaApp {
                     fade(MUTED),
                 );
                 if account.clicked() {
-                    open_accounts = true;
+                    self.page = Page::Account;
                 }
             });
-
-        if open_accounts {
-            self.accounts_open = !self.accounts_open;
-        }
     }
 }

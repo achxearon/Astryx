@@ -148,23 +148,129 @@ impl NebulaApp {
         }
     }
 
-    pub(crate) fn account_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(RichText::new("Accounts").size(26.0));
-        ui.add_space(8.0);
-        let col_w = 360.0_f32.min(ui.available_width());
-        let left = ((ui.available_width() - col_w) / 2.0).max(0.0);
-        ui.horizontal(|ui| {
-            ui.add_space(left);
-            ui.vertical(|ui| {
-                ui.set_width(col_w);
-                self.accounts_section(ui);
+    /// The 3D model card. Click-drag turns it; it turns slowly on its own.
+    fn skin_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, w: f32, h: f32) {
+        let slim = self.skins.slim;
+        if self.skins.preview.as_ref().is_none_or(|p| p.0 != slim) {
+            let png = self.skins.chosen.as_ref().or(self.skins.account.as_ref().and_then(|a| a.skin.as_ref()));
+            self.skins.preview = png.and_then(|png| texture(ctx, "skin-preview", png, slim)).map(|t| (slim, t));
+            let account = self.skins.account.as_ref();
+            let worn = account.and_then(|a| a.capes.iter().find(|c| Some(&c.id) == a.cape.as_ref()));
+            let model = png.and_then(|png| model_texture(ctx, png, worn.and_then(|c| c.png.as_deref())));
+            (self.skins.model, self.skins.model_cape) = match model {
+                Some((t, cape)) => (Some(t), cape),
+                None => (None, false),
+            };
+        }
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click_and_drag());
+        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
+        let now = ctx.input(|i| i.time);
+        if response.dragged() {
+            let d = response.drag_delta();
+            self.skins.yaw += d.x * 0.01;
+            self.skins.tilt = (self.skins.tilt + d.y * 0.01).clamp(-0.25, 0.8);
+            self.skins.moved = now;
+        } else if now - self.skins.moved > 4.0 {
+            // Left alone, the model turns slowly again.
+            self.skins.yaw += ctx.input(|i| i.stable_dt).min(0.1) * 0.5;
+        }
+        if response.double_clicked() {
+            (self.skins.yaw, self.skins.tilt, self.skins.moved) = (0.4, 0.0, 0.0);
+        }
+        if response.hovered() {
+            ctx.set_cursor_icon(if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        if let Some(t) = &self.skins.model {
+            let pitch = (skin_model::PITCH + self.skins.tilt).clamp(0.05, 1.2);
+            skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch);
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        ui.label(RichText::new("Drag to rotate, double-click to reset").color(MUTED).size(12.0));
+    }
+
+    /// Model, PNG, Apply, and cape controls.
+    fn skin_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, change: &mut Option<Change>) {
+        let busy = self.skins.rx.is_some();
+        if busy {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Contacting Minecraft services…").color(MUTED));
             });
+        }
+        if !self.skins.error.is_empty() {
+            ui.colored_label(Color32::from_rgb(248, 113, 113), &self.skins.error);
+        }
+        ui.label("Model");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.skins.slim, false, "Classic");
+            ui.radio_value(&mut self.skins.slim, true, "Slim");
+        });
+        ui.add_space(6.0);
+        if ui.add(ghost_button("Choose PNG…")).clicked() && self.skins.pick_rx.is_none() {
+            let (tx, rx) = mpsc::channel();
+            self.skins.pick_rx = Some(rx);
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                let dialog = rfd::FileDialog::new().set_title("Choose a skin").add_filter("Skin", &["png"]);
+                let _ = tx.send(dialog.pick_file());
+                ctx.request_repaint();
+            });
+        }
+        ui.label(RichText::new("or drop a PNG onto the window").color(MUTED).size(12.0));
+
+        let worn = self.skins.account.as_ref();
+        let png = self.skins.chosen.clone().or_else(|| worn.and_then(|a| a.skin.clone()));
+        let changed = self.skins.chosen.is_some() || worn.is_some_and(|a| a.slim != self.skins.slim);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy && changed, primary_button("Apply")).clicked() {
+                *change = png.map(|png| Change::Skin { png, slim: self.skins.slim });
+            }
+            if ui.add_enabled(!busy, ghost_button("Reset to default")).clicked() {
+                *change = Some(Change::Reset);
+            }
+            if ui.add_enabled(!busy, ghost_button("Refresh")).clicked() {
+                self.skins.uuid.clear();
+            }
         });
 
-        ui.add_space(18.0);
-        ui.label(RichText::new("Skin").size(20.0));
-        let Some(session) = self.session.clone().filter(|s| !s.offline) else {
+        if let Some(account) = self.skins.account.as_ref().filter(|a| !a.capes.is_empty()) {
+            ui.add_space(12.0);
+            ui.label("Cape");
             ui.add_space(4.0);
+            let mut cape = account.cape.clone();
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if cape_tile(ui, None, cape.is_none(), "No cape").clicked() {
+                        cape = None;
+                    }
+                    for c in &account.capes {
+                        let tex = self.skins.cape_tex.iter().find(|t| t.0 == c.id).map(|t| &t.1);
+                        if cape_tile(ui, tex, cape.as_ref() == Some(&c.id), &c.name).clicked() {
+                            cape = Some(c.id.clone());
+                        }
+                    }
+                });
+            });
+            if cape != account.cape {
+                *change = Some(Change::Cape(cape));
+            }
+        }
+    }
+
+    pub(crate) fn account_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        page_title(ui, "Accounts");
+        ui.add_space(12.0);
+        egui::Frame::none()
+            .fill(CARD)
+            .inner_margin(egui::Margin::symmetric(16.0, 14.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.accounts_section(ui);
+            });
+
+        section_title(ui, "Skin");
+        let Some(session) = self.session.clone().filter(|s| !s.offline) else {
             ui.label(RichText::new("Sign in with a Microsoft account to change your skin.").color(MUTED));
             return;
         };
@@ -175,118 +281,35 @@ impl NebulaApp {
         }
         self.poll_skins(ctx);
 
-        let busy = self.skins.rx.is_some();
         let mut change = None;
         let mut picked = None;
-        ui.add_space(8.0);
-        let col_w = 360.0_f32.min(ui.available_width());
-        let left = ((ui.available_width() - col_w) / 2.0).max(0.0);
-        ui.horizontal_top(|ui| {
-            ui.add_space(left);
-            ui.vertical(|ui| {
-                ui.set_width(col_w);
-                let slim = self.skins.slim;
-                if self.skins.preview.as_ref().is_none_or(|p| p.0 != slim) {
-                    let png = self.skins.chosen.as_ref().or(self.skins.account.as_ref().and_then(|a| a.skin.as_ref()));
-                    self.skins.preview = png.and_then(|png| texture(ctx, "skin-preview", png, slim)).map(|t| (slim, t));
-                    let account = self.skins.account.as_ref();
-                    let worn = account.and_then(|a| a.capes.iter().find(|c| Some(&c.id) == a.cape.as_ref()));
-                    let model = png.and_then(|png| model_texture(ctx, png, worn.and_then(|c| c.png.as_deref())));
-                    (self.skins.model, self.skins.model_cape) = match model {
-                        Some((t, cape)) => (Some(t), cape),
-                        None => (None, false),
-                    };
-                }
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(col_w, 360.0), Sense::click_and_drag());
-                ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
-                let now = ctx.input(|i| i.time);
-                if response.dragged() {
-                    let d = response.drag_delta();
-                    self.skins.yaw += d.x * 0.01;
-                    self.skins.tilt = (self.skins.tilt + d.y * 0.01).clamp(-0.25, 0.8);
-                    self.skins.moved = now;
-                } else if now - self.skins.moved > 4.0 {
-                    // Left alone, the model turns slowly again.
-                    self.skins.yaw += ctx.input(|i| i.stable_dt).min(0.1) * 0.5;
-                }
-                if response.double_clicked() {
-                    (self.skins.yaw, self.skins.tilt, self.skins.moved) = (0.4, 0.0, 0.0);
-                }
-                if response.hovered() {
-                    ctx.set_cursor_icon(if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
-                }
-                if let Some(t) = &self.skins.model {
-                    let pitch = (skin_model::PITCH + self.skins.tilt).clamp(0.05, 1.2);
-                    skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch);
-                    ctx.request_repaint_after(std::time::Duration::from_millis(33));
-                }
-                ui.label(RichText::new("Drag to rotate, double-click to reset").color(MUTED).size(12.0));
-                ui.add_space(10.0);
+        let avail = ui.available_width();
+        let wide = avail >= 760.0;
+        let side_w = if wide { 400.0_f32.min(avail * 0.4) } else { avail };
+        let gap = if wide { 24.0 } else { 10.0 };
+        let model_w = if wide { (avail - side_w - gap).max(320.0) } else { avail };
+        let model_h = if wide { 420.0 } else { 360.0 };
 
-                if busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new("Contacting Minecraft services…").color(MUTED));
-                    });
-                }
-                if !self.skins.error.is_empty() {
-                    ui.colored_label(Color32::from_rgb(248, 113, 113), &self.skins.error);
-                }
-                ui.label("Model");
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.skins.slim, false, "Classic");
-                    ui.radio_value(&mut self.skins.slim, true, "Slim");
+        if wide {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(model_w);
+                    self.skin_preview(ui, ctx, model_w, model_h);
                 });
-                if ui.add(ghost_button("Choose PNG…")).clicked() && self.skins.pick_rx.is_none() {
-                    let (tx, rx) = mpsc::channel();
-                    self.skins.pick_rx = Some(rx);
-                    let ctx = ctx.clone();
-                    thread::spawn(move || {
-                        let dialog = rfd::FileDialog::new().set_title("Choose a skin").add_filter("Skin", &["png"]);
-                        let _ = tx.send(dialog.pick_file());
-                        ctx.request_repaint();
-                    });
-                }
-                ui.label(RichText::new("or drop a PNG onto the window").color(MUTED).size(12.0));
-
-                let worn = self.skins.account.as_ref();
-                let png = self.skins.chosen.clone().or_else(|| worn.and_then(|a| a.skin.clone()));
-                let changed = self.skins.chosen.is_some() || worn.is_some_and(|a| a.slim != self.skins.slim);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!busy && changed, primary_button("Apply")).clicked() {
-                        change = png.map(|png| Change::Skin { png, slim: self.skins.slim });
-                    }
-                    if ui.add_enabled(!busy, ghost_button("Reset to default")).clicked() {
-                        change = Some(Change::Reset);
-                    }
-                    if ui.add_enabled(!busy, ghost_button("Refresh")).clicked() {
-                        self.skins.uuid.clear();
-                    }
+                ui.add_space(gap);
+                ui.vertical(|ui| {
+                    ui.set_width(side_w);
+                    self.skin_controls(ui, ctx, &mut change);
                 });
-
-                if let Some(account) = self.skins.account.as_ref().filter(|a| !a.capes.is_empty()) {
-                    ui.add_space(8.0);
-                    ui.label("Cape");
-                    let mut cape = account.cape.clone();
-                    ui.add_enabled_ui(!busy, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if cape_tile(ui, None, cape.is_none(), "No cape").clicked() {
-                                cape = None;
-                            }
-                            for c in &account.capes {
-                                let tex = self.skins.cape_tex.iter().find(|t| t.0 == c.id).map(|t| &t.1);
-                                if cape_tile(ui, tex, cape.as_ref() == Some(&c.id), &c.name).clicked() {
-                                    cape = Some(c.id.clone());
-                                }
-                            }
-                        });
-                    });
-                    if cape != account.cape {
-                        change = Some(Change::Cape(cape));
-                    }
-                }
             });
-        });
+        } else {
+            ui.vertical(|ui| {
+                ui.set_width(model_w);
+                self.skin_preview(ui, ctx, model_w, model_h);
+                ui.add_space(10.0);
+                self.skin_controls(ui, ctx, &mut change);
+            });
+        }
 
         if !self.skins.library.is_empty() {
             ui.add_space(14.0);

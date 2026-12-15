@@ -42,22 +42,18 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 <p>
   <img src="docs/screenshots/shaders.jpg" alt="Shader packs" width="49%">
-  <img src="docs/screenshots/skin.jpg" alt="Skin" width="49%">
+  <img src="docs/screenshots/accounts.jpg" alt="Accounts and skins" width="49%">
 </p>
 
 <p>
-  <img src="docs/screenshots/accounts.jpg" alt="Accounts" width="49%">
   <img src="docs/screenshots/instance-settings.jpg" alt="Instance settings" width="49%">
-</p>
-
-<p>
   <img src="docs/screenshots/settings.jpg" alt="Settings" width="49%">
 </p>
 
 ## Features
 
-- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts window, opened from the avatar in the sidebar. Offline accounts work in singleplayer and on offline-mode servers only.
-- **Skins:** preview and change your skin (classic or slim) and cape, and keep a library of skins to switch between. Needs a Microsoft account.
+- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts page, opened from the avatar in the sidebar. Offline accounts work in singleplayer and on offline-mode servers only.
+- **Skins:** preview and change your skin (classic or slim) and cape, and keep a library of skins to switch between. Shown on the same Accounts page, below the account list. Needs a Microsoft account.
 - **Versions:** Minecraft 1.21.11 and newer, including the latest releases.
 - **Loaders:** Fabric, Quilt, NeoForge and Forge, using the exact loader version a modpack requests.
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.

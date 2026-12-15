@@ -83,7 +83,7 @@ enum Page {
     New,
     Settings,
     Instance,
-    Skin,
+    Account,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,7 +262,6 @@ struct NebulaApp {
 
     session: Option<auth::Session>,
     accounts: Vec<auth::Session>,
-    accounts_open: bool,
     intro: bool,
     intro_start: Option<f64>,
     onboarding: bool,
@@ -491,7 +490,6 @@ impl NebulaApp {
             selected_loader: 0,
             session,
             accounts: auth::list_accounts(),
-            accounts_open: false,
             intro: config.show_intro,
             intro_start: None,
             onboarding: launch::needs_onboarding(),
@@ -730,7 +728,7 @@ impl eframe::App for NebulaApp {
                 .iter()
                 .find_map(|file| file.path.clone())
         }) {
-            if self.page == Page::Skin && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
+            if self.page == Page::Account && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
                 self.choose_skin(ctx, &path);
             } else if is_modpack_file(&path) {
                 self.import_path = path.to_string_lossy().to_string();
@@ -753,7 +751,7 @@ impl eframe::App for NebulaApp {
                 Page::Home => 0,
                 Page::Instance | Page::New => 1,
                 Page::Mods => 2,
-                Page::Skin => 3,
+                Page::Account => 3,
                 Page::Settings => 4,
             };
             self.page_dir = if rank(self.page) >= rank(self.anim_page) { 1.0 } else { -1.0 };
@@ -788,7 +786,7 @@ impl eframe::App for NebulaApp {
                             Page::New => self.new_ui(ui, ctx),
                             Page::Settings => self.settings_ui(ui),
                             Page::Instance => self.instance_ui(ui, ctx),
-                            Page::Skin => self.skins_ui(ui, ctx),
+                            Page::Account => self.account_ui(ui, ctx),
                         })
                     });
             });
@@ -819,7 +817,6 @@ impl eframe::App for NebulaApp {
         }
 
         self.auth_window(ctx);
-        self.accounts_window(ctx);
         self.offline_window(ctx);
 
         if self.import_open {

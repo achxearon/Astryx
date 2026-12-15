@@ -395,6 +395,7 @@ img { max-width: 100%; display: block; }
   transition: background 0.18s;
 }
 .feature:hover { background: var(--surface); }
+.feature:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
 .feature-top {
   display: flex;
   align-items: flex-start;
@@ -574,6 +575,7 @@ img { max-width: 100%; display: block; }
   .hero-grid { grid-template-columns: 1fr; gap: 48px; }
   .hero-copy { max-width: 560px; }
   .features { grid-template-columns: repeat(2, 1fr); }
+  .feature:last-child:nth-child(3n + 1) { grid-column: auto; }
   .shots { grid-template-columns: repeat(2, 1fr); }
   .shot-hero { grid-column: span 2; grid-row: auto; }
   .shot-hero img { aspect-ratio: 16 / 10; }

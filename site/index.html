@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Astryx — A Minecraft launcher written in Rust</title>
+  <meta name="description" content="Astryx is a fast, dark and minimal Minecraft launcher written in Rust. Microsoft sign-in, Modrinth and CurseForge, and every major mod loader.">
+  <meta name="theme-color" content="#0e0e11">
+  <meta property="og:title" content="Astryx — A Minecraft launcher written in Rust">
+  <meta property="og:description" content="Microsoft sign-in, Modrinth and CurseForge, and every major mod loader. Open source and MIT licensed.">
+  <meta property="og:image" content="assets/banner-astryx.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav" id="top">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Astryx home">
+        <img src="assets/icon.png" alt="" width="24" height="24">
+        <span>Astryx</span>
+      </a>
+      <button class="nav-toggle" id="navToggle" aria-label="Toggle menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <nav class="nav-links" id="navLinks">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a class="nav-cta" href="https://github.com/achxearon/Astryx" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow reveal">Minecraft launcher · written in Rust</p>
+          <h1 class="reveal">A fast, dark<br>launcher for<br><span>Minecraft.</span></h1>
+          <p class="sub reveal">Microsoft sign-in, Modrinth and CurseForge, and every major mod loader. Small, quiet, and open source under MIT.</p>
+          <div class="hero-actions reveal">
+            <a class="btn btn-primary" href="https://github.com/achxearon/Astryx/releases/latest" target="_blank" rel="noopener">
+              <svg class="btn-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v9M4.5 7 8 10.5 11.5 7M2 12.5v1.5h12v-1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+              Download latest
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/achxearon/Astryx" target="_blank" rel="noopener">View source ↗</a>
+          </div>
+          <ul class="badges reveal">
+            <li>Rust</li>
+            <li>egui</li>
+            <li>Linux &amp; Windows</li>
+            <li>MIT</li>
+          </ul>
+        </div>
+
+        <div class="hero-shot reveal">
+          <button class="shot-frame" data-lightbox="assets/screenshots/home.jpg" aria-label="Open Home screenshot">
+            <div class="window-bar"><span>astryx — home</span></div>
+            <img src="assets/screenshots/home.jpg" alt="Astryx home screen" loading="eager">
+          </button>
+          <p class="shot-meta">v0.1.8 · home</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span>01</span> Preview</p>
+          <h2>The whole launcher.</h2>
+          <p class="lead">Square panels over a soft black-hole glow. Accent colour and scale are adjustable in Settings. Click a shot to enlarge it.</p>
+        </div>
+        <div class="shots">
+          <button class="shot shot-hero reveal" data-lightbox="assets/screenshots/home.jpg">
+            <img src="assets/screenshots/home.jpg" alt="Home screen" loading="lazy">
+            <span class="cap"><b>Home</b><em>Library, playtime and version art</em></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/browse-mods.jpg">
+            <img src="assets/screenshots/browse-mods.jpg" alt="Browse mods" loading="lazy">
+            <span class="cap"><b>Browse mods</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/modpacks.jpg">
+            <img src="assets/screenshots/modpacks.jpg" alt="Modpacks" loading="lazy">
+            <span class="cap"><b>Modpacks</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/resource-packs.jpg">
+            <img src="assets/screenshots/resource-packs.jpg" alt="Resource packs" loading="lazy">
+            <span class="cap"><b>Resource packs</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/shaders.jpg">
+            <img src="assets/screenshots/shaders.jpg" alt="Shader packs" loading="lazy">
+            <span class="cap"><b>Shader packs</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/skin.jpg">
+            <img src="assets/screenshots/skin.jpg" alt="Skin editor" loading="lazy">
+            <span class="cap"><b>Skin</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/accounts.jpg">
+            <img src="assets/screenshots/accounts.jpg" alt="Accounts" loading="lazy">
+            <span class="cap"><b>Accounts</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/instance-settings.jpg">
+            <img src="assets/screenshots/instance-settings.jpg" alt="Instance settings" loading="lazy">
+            <span class="cap"><b>Instance settings</b></span>
+          </button>
+          <button class="shot reveal" data-lightbox="assets/screenshots/settings.jpg">
+            <img src="assets/screenshots/settings.jpg" alt="Settings" loading="lazy">
+            <span class="cap"><b>Settings</b></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span>02</span> Features</p>
+          <h2>Nothing extra.</h2>
+          <p class="lead">Each feature is here because you need it to play.</p>
+        </div>
+        <div class="features reveal">
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="account"></span><span class="num">01</span></div>
+            <h3>Accounts</h3>
+            <p>Multiple Microsoft accounts and offline accounts. Offline accounts work in singleplayer and on offline-mode servers only.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="mods"></span><span class="num">02</span></div>
+            <h3>Mods &amp; packs</h3>
+            <p>Search Modrinth and CurseForge, install dependencies automatically, and manage mods, resource packs and shaders per instance.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="loader"></span><span class="num">03</span></div>
+            <h3>Every major loader</h3>
+            <p>Fabric, Quilt, NeoForge and Forge. Use the exact loader version a modpack requests.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="folder"></span><span class="num">04</span></div>
+            <h3>Instances</h3>
+            <p>Each instance gets its own folder, with per-instance Java path and memory overrides.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="java"></span><span class="num">05</span></div>
+            <h3>Automatic Java</h3>
+            <p>Astryx picks the Java version each Minecraft version needs. If none is installed, it downloads a Temurin JRE for you.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="skin"></span><span class="num">06</span></div>
+            <h3>Skins</h3>
+            <p>Preview and change your skin (classic or slim) and cape. Keep a library of skins to switch between.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="pack"></span><span class="num">07</span></div>
+            <h3>Modpacks</h3>
+            <p>Import <code>.mrpack</code> files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="world"></span><span class="num">08</span></div>
+            <h3>Worlds</h3>
+            <p>See each world's size and last played time. Back it up to a zip, restore a backup or delete it.</p>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="ico" data-icon="update"></span><span class="num">09</span></div>
+            <h3>Self-updates</h3>
+            <p>Checks GitHub Releases at startup and updates itself in place. Reliable downloads with SHA-1 and size checks.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span>03</span> Download</p>
+          <h2>Get Astryx.</h2>
+          <p class="lead">Grab the latest build from <a href="https://github.com/achxearon/Astryx/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>. Astryx checks for new releases at startup and updates itself.</p>
+        </div>
+        <div class="platforms">
+          <article class="platform reveal">
+            <div class="platform-head">
+              <h3>Linux</h3>
+              <code>Astryx-x86_64.AppImage</code>
+            </div>
+            <div class="platform-body">
+              <div class="cmd">
+                <pre><code>chmod +x Astryx-x86_64.AppImage
+./Astryx-x86_64.AppImage</code></pre>
+                <button class="copy" data-copy="chmod +x Astryx-x86_64.AppImage&#10;./Astryx-x86_64.AppImage">Copy</button>
+              </div>
+              <a class="btn btn-primary" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a>
+            </div>
+          </article>
+          <article class="platform reveal">
+            <div class="platform-head">
+              <h3>Windows</h3>
+              <code>Astryx-windows-x86_64.exe</code>
+            </div>
+            <div class="platform-body">
+              <p class="note">The exe is unsigned, so SmartScreen may warn: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+              <a class="btn btn-primary" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download .exe</a>
+            </div>
+          </article>
+        </div>
+        <p class="note reveal">Astryx is open source, and every release is built from the repository by GitHub Actions. Static scanners can flag it because it starts Java and opens folders. That is normal for a launcher. You can check the source or build it yourself.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="brand small">
+        <img src="assets/icon.png" alt="" width="18" height="18">
+        <span>Astryx</span>
+      </div>
+      <p>MIT licensed. <a href="https://github.com/achxearon/Astryx" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button class="lightbox-close" id="lightboxClose" aria-label="Close preview">&times;</button>
+    <img id="lightboxImg" src="" alt="">
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

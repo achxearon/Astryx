@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Astryx — A Minecraft launcher written in Rust</title>
-  <meta name="description" content="Astryx is a fast, dark and minimal Minecraft launcher written in Rust. Microsoft sign-in, Modrinth and CurseForge, and every major mod loader.">
+  <meta name="description" content="Less launcher, more Minecraft. Astryx is a fast, native launcher written in Rust, with every major loader, Modrinth and CurseForge, and worlds you can back up. Free and open source.">
   <meta name="theme-color" content="#0e0e11">
   <meta property="og:title" content="Astryx — A Minecraft launcher written in Rust">
-  <meta property="og:description" content="Microsoft sign-in, Modrinth and CurseForge, and every major mod loader. Open source and MIT licensed.">
+  <meta property="og:description" content="Less launcher, more Minecraft. A fast native launcher with every major loader, Modrinth and CurseForge, and updates that install themselves. Open source under MIT.">
   <meta property="og:image" content="assets/banner-astryx.svg">
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -23,6 +23,7 @@
         <span></span><span></span><span></span>
       </button>
       <nav class="nav-links" id="navLinks">
+        <a href="#why">Why Astryx</a>
         <a href="#screenshots">Screenshots</a>
         <a href="#features">Features</a>
         <a href="#download">Download</a>
@@ -63,10 +64,64 @@
       </div>
     </section>
 
+    <section class="section" id="why">
+      <div class="container why-grid">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span>01</span> Why Astryx</p>
+          <h2>Built to get out of the way.</h2>
+          <p class="lead">No web wrapper, no noise. Just the tools to get from desktop to playing, then stay out of the way.</p>
+        </div>
+        <ol class="why-list reveal">
+          <li class="why-item">
+            <span class="num">01</span>
+            <div>
+              <h3>Native speed, not a browser</h3>
+              <p>Written in Rust with egui, so it opens quickly and stays light. No bundled web engine, no wrapper.</p>
+            </div>
+          </li>
+          <li class="why-item">
+            <span class="num">02</span>
+            <div>
+              <h3>All your mods in one place</h3>
+              <p>Search Modrinth and CurseForge, install dependencies automatically, and manage mods, resource packs and shaders per instance.</p>
+            </div>
+          </li>
+          <li class="why-item">
+            <span class="num">03</span>
+            <div>
+              <h3>Every loader, automatic Java</h3>
+              <p>Fabric, Quilt, NeoForge and Forge. Astryx picks the Java version each Minecraft version needs, and downloads a Temurin JRE if it is missing.</p>
+            </div>
+          </li>
+          <li class="why-item">
+            <span class="num">04</span>
+            <div>
+              <h3>Instances stay separate</h3>
+              <p>Each instance has its own folder, mods, Java path and memory limit, so one pack cannot break another.</p>
+            </div>
+          </li>
+          <li class="why-item">
+            <span class="num">05</span>
+            <div>
+              <h3>Updates and backups built in</h3>
+              <p>World backups to zip, <code>.mrpack</code> imports, and in-place self-updates checked with SHA-1 and file size.</p>
+            </div>
+          </li>
+          <li class="why-item">
+            <span class="num">06</span>
+            <div>
+              <h3>Open source and free</h3>
+              <p>MIT licensed. Read the source, build it yourself, or use the Linux and Windows releases.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
     <section class="section" id="screenshots">
       <div class="container">
         <div class="section-head reveal">
-          <p class="eyebrow"><span>01</span> Preview</p>
+          <p class="eyebrow"><span>02</span> Preview</p>
           <h2>The whole launcher.</h2>
           <p class="lead">Square panels over a soft black-hole glow. Accent colour and scale are adjustable in Settings. Click a shot to enlarge it.</p>
         </div>
@@ -114,7 +169,7 @@
     <section class="section" id="features">
       <div class="container">
         <div class="section-head reveal">
-          <p class="eyebrow"><span>02</span> Features</p>
+          <p class="eyebrow"><span>03</span> Features</p>
           <h2>Nothing extra.</h2>
           <p class="lead">Each feature is here because you need it to play.</p>
         </div>
@@ -171,7 +226,7 @@
     <section class="section" id="download">
       <div class="container">
         <div class="section-head reveal">
-          <p class="eyebrow"><span>03</span> Download</p>
+          <p class="eyebrow"><span>04</span> Download</p>
           <h2>Get Astryx.</h2>
           <p class="lead">Grab the latest build from <a href="https://github.com/achxearon/Astryx/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>. Astryx checks for new releases at startup and updates itself.</p>
         </div>
@@ -212,7 +267,7 @@
         <img src="assets/icon.png" alt="" width="18" height="18">
         <span>Astryx</span>
       </div>
-      <p>MIT licensed. <a href="https://github.com/achxearon/Astryx" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
+      <p>© 2026 achxearon2027 · MIT licensed. <a href="https://github.com/achxearon/Astryx" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
     </div>
   </footer>
 

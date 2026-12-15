@@ -148,9 +148,23 @@ impl NebulaApp {
         }
     }
 
-    pub(crate) fn skins_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(RichText::new("Skin").size(26.0));
+    pub(crate) fn account_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(RichText::new("Accounts").size(26.0));
+        ui.add_space(8.0);
+        let col_w = 360.0_f32.min(ui.available_width());
+        let left = ((ui.available_width() - col_w) / 2.0).max(0.0);
+        ui.horizontal(|ui| {
+            ui.add_space(left);
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                self.accounts_section(ui);
+            });
+        });
+
+        ui.add_space(18.0);
+        ui.label(RichText::new("Skin").size(20.0));
         let Some(session) = self.session.clone().filter(|s| !s.offline) else {
+            ui.add_space(4.0);
             ui.label(RichText::new("Sign in with a Microsoft account to change your skin.").color(MUTED));
             return;
         };

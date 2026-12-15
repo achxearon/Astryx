@@ -42,7 +42,7 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 <p>
   <img src="docs/screenshots/shaders.jpg" alt="Shader packs" width="49%">
-  <img src="docs/screenshots/accounts.jpg" alt="Accounts and skins" width="49%">
+  <img src="docs/screenshots/accounts.jpg?v=2" alt="Accounts and skins" width="49%">
 </p>
 
 <p>

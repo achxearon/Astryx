@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "1581237058545127557";
 const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png";
+const SITE_URL: &str = "https://astryxlauncher.xyz.ci";
 const TICK: Duration = Duration::from_secs(3);
 /// The helper re-sends its activity this often, so it survives a Discord restart.
 const REFRESH: Duration = Duration::from_secs(15);
@@ -94,12 +95,17 @@ fn assets() -> Value {
     json!({ "large_image": ICON_URL, "large_text": "Astryx" })
 }
 
+fn buttons() -> Value {
+    json!([{ "label": "Website", "url": SITE_URL }])
+}
+
 fn playing(name: &str, version: &str, started: u64) -> Value {
     json!({
         "details": format!("Playing {name}"),
         "state": format!("Minecraft {version}"),
         "timestamps": { "start": started },
         "assets": assets(),
+        "buttons": buttons(),
     })
 }
 
@@ -116,8 +122,8 @@ fn activity(state: &mut State) -> Value {
     let assets = assets();
     match (state.games.last(), &state.viewing) {
         (Some(g), _) => playing(&g.name, &g.version, g.started),
-        (None, Some(v)) => json!({ "details": "Browsing Astryx", "state": v, "assets": assets }),
-        (None, None) => json!({ "details": "Browsing Astryx", "assets": assets }),
+        (None, Some(v)) => json!({ "details": "Browsing Astryx", "state": v, "assets": assets, "buttons": buttons() }),
+        (None, None) => json!({ "details": "Browsing Astryx", "assets": assets, "buttons": buttons() }),
     }
 }
 

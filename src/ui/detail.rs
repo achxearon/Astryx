@@ -194,6 +194,11 @@ impl NebulaApp {
                         .as_ref()
                         .and_then(|m| m.memory_mb)
                         .unwrap_or(self.config.memory_mb);
+                    self.inst_notes = meta.as_ref().map(|m| m.notes.clone()).unwrap_or_default();
+                    self.inst_jvm_args = meta.as_ref().map(|m| m.jvm_args.clone()).unwrap_or_default();
+                    self.inst_width = meta.as_ref().and_then(|m| m.width).unwrap_or(0);
+                    self.inst_height = meta.as_ref().and_then(|m| m.height).unwrap_or(0);
+                    self.inst_fullscreen = meta.as_ref().and_then(|m| m.fullscreen).unwrap_or(false);
                 }
 
                 card_frame()
@@ -227,6 +232,11 @@ impl NebulaApp {
                                         version_url: inst.version_url.clone(),
                                         java_path: None,
                                         memory_mb: None,
+                                        notes: String::new(),
+                                        jvm_args: String::new(),
+                                        width: None,
+                                        height: None,
+                                        fullscreen: None,
                                     });
                                 m.name = self.rename_text.trim().to_string();
                                 if let Some(path) = &instance_path {
@@ -277,15 +287,39 @@ impl NebulaApp {
                                 }
                             });
                         });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Window").color(MUTED).size(13.0));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Width").color(MUTED).size(12.0));
+                            ui.add(egui::DragValue::new(&mut self.inst_width).range(0..=4096).speed(1.0));
+                            ui.label(RichText::new("Height").color(MUTED).size(12.0));
+                            ui.add(egui::DragValue::new(&mut self.inst_height).range(0..=4096).speed(1.0));
+                            ui.checkbox(&mut self.inst_fullscreen, "Fullscreen");
+                        });
+                        ui.small("0 = use the global setting.");
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("JVM arguments").color(MUTED).size(13.0));
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.inst_jvm_args)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(3)
+                                .hint_text("e.g. -Dfoo=bar -javaagent:..."),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Notes").color(MUTED).size(13.0));
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.inst_notes)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(3),
+                        );
                         ui.add_space(8.0);
-                        if changed
-                            && ui
-                                .add_enabled(
-                                    !self.is_any_launch_active(),
-                                    primary_button("Apply overrides"),
-                                )
-                                .clicked()
-                            {
+                        if ui
+                            .add_enabled(
+                                !self.is_any_launch_active(),
+                                primary_button("Apply overrides"),
+                            )
+                            .clicked()
+                        {
                                 let mut m = meta
                                     .as_ref()
                                     .cloned()
@@ -298,6 +332,11 @@ impl NebulaApp {
                                         version_url: inst.version_url.clone(),
                                         java_path: None,
                                         memory_mb: None,
+                                        notes: String::new(),
+                                        jvm_args: String::new(),
+                                        width: None,
+                                        height: None,
+                                        fullscreen: None,
                                     });
                                 m.java_path = if self.inst_java.trim().is_empty() {
                                     None
@@ -305,6 +344,11 @@ impl NebulaApp {
                                     Some(self.inst_java.trim().to_string())
                                 };
                                 m.memory_mb = Some(self.inst_memory);
+                                m.notes = self.inst_notes.clone();
+                                m.jvm_args = self.inst_jvm_args.clone();
+                                m.width = if self.inst_width == 0 { None } else { Some(self.inst_width) };
+                                m.height = if self.inst_height == 0 { None } else { Some(self.inst_height) };
+                                m.fullscreen = Some(self.inst_fullscreen);
                                 if let Some(path) = &instance_path {
                                     if let Err(e) = instance::save(path, &m) {
                                         self.status = format!("Failed to save overrides: {e:#}");
@@ -352,6 +396,33 @@ impl NebulaApp {
                                 }
                             }
                             ui.small("Mods, packs and configs. Worlds are not included.");
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(ghost_button("Open mods folder"))
+                                .clicked()
+                            {
+                                if let Some(path) = &instance_path {
+                                    open_path(&path.join("mods"));
+                                }
+                            }
+                            if ui
+                                .add(ghost_button("Open config folder"))
+                                .clicked()
+                            {
+                                if let Some(path) = &instance_path {
+                                    open_path(&path.join("config"));
+                                }
+                            }
+                            if ui
+                                .add(ghost_button("Open instance folder"))
+                                .clicked()
+                            {
+                                if let Some(path) = &instance_path {
+                                    open_path(path);
+                                }
+                            }
                         });
                         ui.add_space(10.0);
                         ui.label(RichText::new("Danger zone").color(MUTED).size(11.0).strong());

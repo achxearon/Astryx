@@ -1,7 +1,7 @@
 use super::*;
 use super::blackhole;
 
-const DURATION: f32 = 2.0;
+const DURATION: f32 = 1.0;
 
 impl NebulaApp {
     // ----- Intro splash ------------------------------------------------
@@ -24,7 +24,7 @@ impl NebulaApp {
             self.intro = false;
             return;
         }
-        let out = (1.0 - (t - (DURATION - 0.35)) / 0.35).clamp(0.0, 1.0);
+        let out = (1.0 - (t - (DURATION - 0.30)) / 0.30).clamp(0.0, 1.0);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
@@ -39,8 +39,8 @@ impl NebulaApp {
                 );
                 for (i, color) in blackhole::logo().pixels.iter().enumerate() {
                     let (x, y) = (i % LOGO, i / LOGO);
-                    let delay = (x + y) as f32 / (2 * LOGO) as f32 * 0.55;
-                    let alpha = ((t - 0.15 - delay) / 0.25).clamp(0.0, 1.0) * out;
+                    let delay = (x + y) as f32 / (2 * LOGO) as f32 * 0.35;
+                    let alpha = ((t - 0.10 - delay) / 0.20).clamp(0.0, 1.0) * out;
                     if color.a() == 0 || alpha <= 0.0 {
                         continue;
                     }
@@ -51,14 +51,6 @@ impl NebulaApp {
                         color.gamma_multiply(alpha),
                     );
                 }
-                let text_alpha = ((t - 0.8) / 0.4).clamp(0.0, 1.0) * out;
-                painter.text(
-                    egui::pos2(rect.center().x, origin.y + size + 40.0),
-                    Align2::CENTER_CENTER,
-                    "Astryx",
-                    FontId::new(26.0, egui::FontFamily::Name("nebula_retro".into())),
-                    accent().gamma_multiply(text_alpha),
-                );
             });
     }
 }

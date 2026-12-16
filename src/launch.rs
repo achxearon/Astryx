@@ -115,6 +115,8 @@ pub struct LaunchPlan {
     pub version_id: String,
     pub java: String,
     pub memory_mb: u32,
+    pub jvm_extra: String,
+    pub fullscreen: bool,
     pub main_class: String,
     pub classpath: String,
     pub game_dir: PathBuf,
@@ -603,6 +605,8 @@ pub fn install_into(
         version_id: meta.id.clone(),
         java: "java".to_string(),
         memory_mb: 2048,
+        jvm_extra: String::new(),
+        fullscreen: false,
         main_class: meta.main_class.clone(),
         classpath,
         game_dir,
@@ -750,6 +754,11 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
         .arg("-XX:MaxGCPauseMillis=50")
         .arg("-XX:G1HeapRegionSize=32M");
     cmd.args(&jvm_args);
+    if !plan.jvm_extra.trim().is_empty() {
+        for arg in plan.jvm_extra.split_whitespace() {
+            cmd.arg(arg);
+        }
+    }
     if !has_classpath {
         cmd.arg("-cp").arg(&plan.classpath);
     }
@@ -757,6 +766,10 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
         cmd.arg(format!("-Djava.library.path={}", natives_dir.display()));
     }
     cmd.arg(&plan.main_class);
+    let mut game_args = game_args;
+    if plan.fullscreen {
+        game_args.push("--fullscreen".to_string());
+    }
     cmd.args(&game_args);
     cmd.current_dir(&plan.game_dir);
 

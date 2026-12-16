@@ -33,6 +33,21 @@ pub struct InstanceMeta {
     /// Per-instance memory override in MB. When 0/None, the global setting is used.
     #[serde(default)]
     pub memory_mb: Option<u32>,
+    /// Free-form notes for this instance.
+    #[serde(default)]
+    pub notes: String,
+    /// Extra JVM arguments, one per line or space separated.
+    #[serde(default)]
+    pub jvm_args: String,
+    /// Window width override. None uses the global setting.
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// Window height override. None uses the global setting.
+    #[serde(default)]
+    pub height: Option<u32>,
+    /// Launch in fullscreen. None follows the default (windowed).
+    #[serde(default)]
+    pub fullscreen: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +63,16 @@ pub struct InstanceSummary {
     pub java_path: Option<String>,
     /// Per-instance memory override in MB, if any.
     pub memory_mb: Option<u32>,
+    /// Free-form notes for this instance.
+    pub notes: String,
+    /// Extra JVM arguments.
+    pub jvm_args: String,
+    /// Window width override, if any.
+    pub width: Option<u32>,
+    /// Window height override, if any.
+    pub height: Option<u32>,
+    /// Launch in fullscreen, if set.
+    pub fullscreen: Option<bool>,
     /// Total time played, in seconds.
     pub playtime_secs: u64,
 }
@@ -89,6 +114,11 @@ pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
             version_url: meta.version_url,
             java_path: meta.java_path,
             memory_mb: meta.memory_mb,
+            notes: meta.notes,
+            jvm_args: meta.jvm_args,
+            width: meta.width,
+            height: meta.height,
+            fullscreen: meta.fullscreen,
             playtime_secs,
         },
         None => InstanceSummary {
@@ -102,6 +132,11 @@ pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
             version_url: String::new(),
             java_path: None,
             memory_mb: None,
+            notes: String::new(),
+            jvm_args: String::new(),
+            width: None,
+            height: None,
+            fullscreen: None,
             playtime_secs,
         },
     }
@@ -124,7 +159,11 @@ pub fn list() -> Vec<InstanceSummary> {
             Some(summary(&name, &entry.path()))
         })
         .collect();
-    out.sort_by_key(|a| a.name.to_lowercase());
+    out.sort_by(|a, b| {
+        b.playtime_secs
+            .cmp(&a.playtime_secs)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     out
 }
 
@@ -246,6 +285,11 @@ pub fn duplicate(dir: &str, progress: &Mutex<String>) -> Result<String> {
         version_url: summary.version_url.clone(),
         java_path: summary.java_path.clone(),
         memory_mb: summary.memory_mb,
+        notes: summary.notes.clone(),
+        jvm_args: summary.jvm_args.clone(),
+        width: summary.width,
+        height: summary.height,
+        fullscreen: summary.fullscreen,
     });
     meta.name = format!("{} (copy)", summary.name);
     let new_dir = unique_dir(&meta.name)?;

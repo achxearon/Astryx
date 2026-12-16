@@ -319,6 +319,11 @@ struct NebulaApp {
     /// Per-instance override editor state (populated when the detail page opens).
     inst_java: String,
     inst_memory: u32,
+    inst_notes: String,
+    inst_jvm_args: String,
+    inst_width: u32,
+    inst_height: u32,
+    inst_fullscreen: bool,
 
     ver_rx: Option<Receiver<Result<Vec<mojang::VersionEntry>>>>,
     mod_rx: Option<Receiver<Result<Vec<modrinth::ProjectHit>>>>,
@@ -543,6 +548,11 @@ impl NebulaApp {
             delete_dir: None,
             inst_java: config.java_path.clone(),
             inst_memory: config.memory_mb,
+            inst_notes: String::new(),
+            inst_jvm_args: String::new(),
+            inst_width: 0,
+            inst_height: 0,
+            inst_fullscreen: false,
             ver_rx: None,
             mod_rx: None,
             update_rx: None,

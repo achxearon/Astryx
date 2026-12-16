@@ -98,6 +98,11 @@ impl NebulaApp {
                         version_url: entry.url.clone(),
                         java_path: if java::is_auto(&java) { None } else { Some(java.clone()) },
                         memory_mb: Some(memory_mb),
+                        notes: String::new(),
+                        jvm_args: String::new(),
+                        width: None,
+                        height: None,
+                        fullscreen: None,
                     };
                     instance::save(&plan.game_dir, &instance_meta)?;
                 }
@@ -175,7 +180,10 @@ impl NebulaApp {
         }
         let launch_idx = self.active_launches.len() - 1;
         let tx = self.launch_sender();
-        let (win_w, win_h) = (self.config.window_width, self.config.window_height);
+        let (win_w, win_h) = (
+            inst.width.unwrap_or(self.config.window_width),
+            inst.height.unwrap_or(self.config.window_height),
+        );
         let session = self.session.clone();
         let java = inst
             .java_path
@@ -184,6 +192,8 @@ impl NebulaApp {
             .unwrap_or(&self.config.java_path)
             .to_string();
         let memory_mb = inst.memory_mb.unwrap_or(self.config.memory_mb);
+        let fullscreen = inst.fullscreen.unwrap_or(false);
+        let jvm_extra = inst.jvm_args.clone();
         let loader_label = inst.loader.clone();
         let mc_version = inst.mc_version.clone();
         let version_url = inst.version_url.clone();
@@ -249,6 +259,8 @@ impl NebulaApp {
                     &progress_clone,
                 )?;
                 plan.memory_mb = memory_mb;
+                plan.jvm_extra = jvm_extra.clone();
+                plan.fullscreen = fullscreen;
                 plan.width = win_w;
                 plan.height = win_h;
                 if let Some(session) = session {

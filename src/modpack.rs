@@ -344,6 +344,11 @@ pub fn import(
         version_url: entry.url.clone(),
         java_path: None,
         memory_mb: None,
+        notes: String::new(),
+        jvm_args: String::new(),
+        width: None,
+        height: None,
+        fullscreen: None,
     };
     instance::save(&dest, &meta)?;
 

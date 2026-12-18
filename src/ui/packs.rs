@@ -16,12 +16,11 @@ impl NebulaApp {
         };
         let kind = self.packs_view;
         ui.horizontal(|ui| {
-            for (label, k) in [
-                ("Resource packs", modrinth::PackKind::Resource),
-                ("Shader packs", modrinth::PackKind::Shader),
-            ] {
-                if pill(ui, label, self.packs_view == k).clicked() && self.packs_view != k {
-                    self.packs_view = k;
+            let kinds = [modrinth::PackKind::Resource, modrinth::PackKind::Shader];
+            let selected = kinds.iter().position(|k| *k == self.packs_view).unwrap_or(0);
+            if let Some(i) = motion::tab_row(ui, "packs-view", &["Resource packs", "Shader packs"], selected) {
+                if i != selected {
+                    self.packs_view = kinds[i];
                     self.refresh_packs();
                 }
             }
@@ -67,6 +66,7 @@ impl NebulaApp {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
             for (i, p) in files.iter().enumerate() {
+                let entrance = motion::begin(ui, "packs", kind.plural(), &p.file, i, 0.05);
                 let row = egui::Frame::none()
                     .inner_margin(egui::Margin::symmetric(18.0, 12.0))
                     .show(ui, |ui| {
@@ -126,6 +126,7 @@ impl NebulaApp {
                     ui.painter()
                         .hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, BORDER));
                 }
+                motion::end(ui, entrance);
             }
         });
 

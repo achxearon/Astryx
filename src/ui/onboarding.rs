@@ -31,7 +31,7 @@ impl NebulaApp {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .anchor(Align2::CENTER_CENTER, [0.0, motion::rise_dy(ctx, "welcome")])
             .show(ctx, |ui| {
                 ui.set_width(520.0);
                 ui.add_space(6.0);

@@ -4,22 +4,33 @@ impl NebulaApp {
     // ----- Browse mods -------------------------------------------------
 
     pub(crate) fn mods_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.project_view.is_some() {
+            self.project_ui(ui, ctx);
+            return;
+        }
         let modpacks = self.browse_modpacks;
         let noun = if modpacks { "modpacks" } else { self.browse_packs.map_or("mods", |k| k.plural()) };
         page_title(ui, &format!("Browse {noun}"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             // (label, pack type, modpacks)
-            for (label, packs, packs_mode) in [
+            let tabs = [
                 ("Mods", None, false),
                 ("Modpacks", None, true),
                 ("Resource packs", Some(modrinth::PackKind::Resource), false),
                 ("Shader packs", Some(modrinth::PackKind::Shader), false),
-            ] {
-                let selected = self.browse_modpacks == packs_mode && (packs_mode || self.browse_packs == packs);
-                if pill(ui, label, selected).clicked() && !selected {
-                    self.browse_packs = packs;
-                    self.browse_modpacks = packs_mode;
+            ];
+            let selected = tabs
+                .iter()
+                .position(|(_, packs, packs_mode)| {
+                    self.browse_modpacks == *packs_mode && (*packs_mode || self.browse_packs == *packs)
+                })
+                .unwrap_or(0);
+            let labels = tabs.map(|t| t.0);
+            if let Some(i) = motion::tab_row(ui, "browse-kind", &labels, selected) {
+                if i != selected {
+                    self.browse_packs = tabs[i].1;
+                    self.browse_modpacks = tabs[i].2;
                     self.mod_results.clear();
                     self.mod_query.clear();
                     self.mod_rec_key.clear();
@@ -43,13 +54,12 @@ impl NebulaApp {
             }
             // Modpacks come from Modrinth only.
             if !modpacks {
-                if pill(ui, "Modrinth", !self.mod_curseforge).clicked() && self.mod_curseforge {
-                    self.mod_curseforge = false;
-                    self.mod_results.clear();
-                }
-                if pill(ui, "CurseForge", self.mod_curseforge).clicked() && !self.mod_curseforge {
-                    self.mod_curseforge = true;
-                    self.mod_results.clear();
+                let source = self.mod_curseforge as usize;
+                if let Some(i) = motion::tab_row(ui, "browse-source", &["Modrinth", "CurseForge"], source) {
+                    if i != source {
+                        self.mod_curseforge = i == 1;
+                        self.mod_results.clear();
+                    }
                 }
             }
             if self.mod_searching {
@@ -205,6 +215,7 @@ impl NebulaApp {
             ""
         };
         let mut install: Option<(String, String)> = None;
+        let mut open: Option<modrinth::ProjectHit> = None;
         let results = self.mod_results.clone();
         let none: Vec<modrinth::ModEntry> = Vec::new();
 
@@ -218,9 +229,15 @@ impl NebulaApp {
         let side = ((avail - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
         ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
 
+        let group = format!(
+            "{}-{}-{}",
+            modpacks,
+            results.len(),
+            results.first().map(|h| h.project_id.as_str()).unwrap_or("")
+        );
         for (row_i, row) in results.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
-                for hit in row {
+                for (c, hit) in row.iter().enumerate() {
                     let known = if modpacks { &none } else { match self.browse_packs {
                         Some(modrinth::PackKind::Resource) => &self.installed_packs,
                         Some(modrinth::PackKind::Shader) => &self.installed_shaders,
@@ -229,10 +246,16 @@ impl NebulaApp {
                     let installed = known
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
-                    let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                    let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
+                    let (alpha, dy) = motion::enter(ctx, "mods", &group, &hit.project_id, row_i + c);
+                    let rect = rect.translate(Vec2::new(0.0, dy));
+                    let base_opacity = ui.opacity();
+                    ui.set_opacity(base_opacity * alpha);
+                    let lift = motion::hover_t(ctx, card.id, ui.rect_contains_pointer(rect));
+                    let lift_mark = motion::mark(ui);
                     let active = can_install && !installed;
                     let btn_rect = Rect::from_min_size(
                         egui::pos2(rect.right() - PAD - BTN, rect.top() + PAD),
@@ -250,7 +273,11 @@ impl NebulaApp {
                         Rounding::ZERO,
                         hover_fill(ui, card.id.with("hv"), card.hovered()),
                     );
-                    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+                    painter.rect_stroke(
+                        rect,
+                        Rounding::ZERO,
+                        Stroke::new(1.0_f32, lerp_color(BORDER, accent_dim(), lift)),
+                    );
 
                     // Icon (or letter placeholder)
                     let icon_rect = Rect::from_min_size(rect.min + Vec2::splat(PAD), Vec2::splat(40.0));
@@ -330,8 +357,20 @@ impl NebulaApp {
                     if active && btn.clicked() {
                         install = Some((hit.project_id.clone(), hit.title.clone()));
                     }
+                    if card.hovered() && !btn.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if card.clicked() {
+                        open = Some(hit.clone());
+                    }
+                    motion::shift(ui, lift_mark, -motion::LIFT * lift);
+                    ui.set_opacity(base_opacity);
                 }
             });
+        }
+        if let Some(hit) = open {
+            self.open_project(hit, ctx);
+            return;
         }
         if let Some((project_id, title)) = install {
             if modpacks {

@@ -304,7 +304,7 @@ impl NebulaApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::new(0.0, crate::ui::motion::rise_dy(ctx, "import")))
             .show(ctx, |ui| {
                 ui.set_min_width(440.0);
                 ui.label(

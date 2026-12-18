@@ -169,6 +169,7 @@ impl NebulaApp {
             let server = &state.list.servers[index];
             let confirming = state.confirm_remove == Some(index);
             let mut confirm = state.confirm_remove;
+            let entrance = motion::begin(ui, "servers", "servers", &server.ip, index, 0.06);
             card_frame().inner_margin(egui::Margin::symmetric(18.0, 12.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -227,6 +228,7 @@ impl NebulaApp {
                     });
                 });
             });
+            motion::end(ui, entrance);
             self.servers.confirm_remove = confirm;
         }
 

@@ -22,6 +22,7 @@ mod packs;
 mod ping;
 mod playtime;
 mod presence;
+mod project;
 mod screenshots;
 mod selfupdate;
 mod servers;
@@ -184,7 +185,7 @@ fn setup_style(ctx: &egui::Context) {
     visuals.widgets.open.rounding = Rounding::ZERO;
 
     style.visuals = visuals;
-    style.animation_time = 0.14;
+    style.animation_time = 0.24;
     style.spacing.item_spacing = Vec2::new(12.0, 10.0);
     style.spacing.button_padding = Vec2::new(16.0, 8.0);
     style.spacing.interact_size = Vec2::new(44.0, 28.0);
@@ -327,6 +328,8 @@ struct NebulaApp {
 
     ver_rx: Option<Receiver<Result<Vec<mojang::VersionEntry>>>>,
     mod_rx: Option<Receiver<Result<Vec<modrinth::ProjectHit>>>>,
+    project_view: Option<ui::ProjectView>,
+    project_images: project::ImageCache,
     update_rx: Option<Receiver<Updates>>,
 
     upd: selfupdate::State,
@@ -555,6 +558,8 @@ impl NebulaApp {
             inst_fullscreen: false,
             ver_rx: None,
             mod_rx: None,
+            project_view: None,
+            project_images: project::ImageCache::new(),
             update_rx: None,
             upd: selfupdate::State::Idle,
             upd_rx: None,
@@ -794,9 +799,17 @@ impl eframe::App for NebulaApp {
                             Page::Home => self.home_ui(ui, ctx),
                             Page::Mods => self.mods_ui(ui, ctx),
                             Page::New => self.new_ui(ui, ctx),
-                            Page::Settings => self.settings_ui(ui),
+                            Page::Settings => {
+                                ui::motion::page_begin(ui, "settings");
+                                self.settings_ui(ui);
+                                ui::motion::page_end(ui);
+                            }
                             Page::Instance => self.instance_ui(ui, ctx),
-                            Page::Account => self.account_ui(ui, ctx),
+                            Page::Account => {
+                                ui::motion::page_begin(ui, "account");
+                                self.account_ui(ui, ctx);
+                                ui::motion::page_end(ui);
+                            }
                         })
                     });
             });
@@ -839,7 +852,7 @@ impl eframe::App for NebulaApp {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::new(0.0, ui::motion::rise_dy(ctx, "delete")))
                 .show(ctx, |ui| {
                     ui.set_min_width(360.0);
                     ui.label(

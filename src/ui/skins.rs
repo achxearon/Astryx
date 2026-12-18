@@ -23,6 +23,8 @@ pub(crate) struct SkinState {
     yaw: f32,
     tilt: f32,
     moved: f64,
+    /// Where the player looks, so it glances around like a real one.
+    look: skin_model::Look,
     /// Front of every cape, for the picker.
     cape_tex: Vec<(String, egui::TextureHandle)>,
 }
@@ -163,7 +165,7 @@ impl NebulaApp {
             };
         }
         let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click_and_drag());
-        ui.painter().rect_filled(rect, Rounding::ZERO, CARD);
+        ui.painter().rect_filled(rect, Rounding::ZERO, skin_model::BG);
         let now = ctx.input(|i| i.time);
         if response.dragged() {
             let d = response.drag_delta();
@@ -171,8 +173,8 @@ impl NebulaApp {
             self.skins.tilt = (self.skins.tilt + d.y * 0.01).clamp(-0.25, 0.8);
             self.skins.moved = now;
         } else if now - self.skins.moved > 4.0 {
-            // Left alone, the model turns slowly again.
-            self.skins.yaw += ctx.input(|i| i.stable_dt).min(0.1) * 0.5;
+            // Left alone, the model turns very slowly again.
+            self.skins.yaw += ctx.input(|i| i.stable_dt).min(0.1) * 0.15;
         }
         if response.double_clicked() {
             (self.skins.yaw, self.skins.tilt, self.skins.moved) = (0.4, 0.0, 0.0);
@@ -182,7 +184,13 @@ impl NebulaApp {
         }
         if let Some(t) = &self.skins.model {
             let pitch = (skin_model::PITCH + self.skins.tilt).clamp(0.05, 1.2);
-            skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch);
+            let (head_yaw, head_pitch) = self.skins.look.at(now);
+            let pose = skin_model::Pose {
+                head_yaw,
+                head_pitch,
+                swing: 0.03 + 0.035 * (now as f32 * 1.6).sin(),
+            };
+            skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch, &pose);
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
         ui.label(RichText::new("Drag to rotate, double-click to reset").color(MUTED).size(12.0));

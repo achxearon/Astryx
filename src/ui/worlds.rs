@@ -40,7 +40,8 @@ impl NebulaApp {
         }
         let confirming = self.worlds.confirm_delete.clone();
         let mut confirm = confirming.clone();
-        for world in &self.worlds.list {
+        for (i, world) in self.worlds.list.iter().enumerate() {
+            let entrance = motion::begin(ui, "worlds", "worlds", &world.name, i, 0.06);
             card_frame().inner_margin(egui::Margin::symmetric(18.0, 12.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -71,6 +72,7 @@ impl NebulaApp {
                     });
                 });
             });
+            motion::end(ui, entrance);
         }
         self.worlds.confirm_delete = confirm;
 

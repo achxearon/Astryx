@@ -97,13 +97,20 @@ impl NebulaApp {
             || ctx
                 .pointer_hover_pos()
                 .is_some_and(|p| last.is_some_and(|r| r.contains(p)));
-        let t = ctx.animate_bool_with_time(id, hovered, 0.14);
+        let t = ctx.animate_bool_with_time_and_easing(
+            id,
+            hovered,
+            0.22,
+            egui::emath::easing::cubic_out,
+        );
         let width = egui::lerp(COLLAPSED..=EXPANDED, t);
         let fade = |c: Color32| c.gamma_multiply(t);
 
+        let enter = motion::rise(ctx, "island");
         egui::Area::new(id)
-            .anchor(Align2::LEFT_CENTER, Vec2::new(MARGIN, 0.0))
+            .anchor(Align2::LEFT_CENTER, Vec2::new(MARGIN - (1.0 - enter) * 28.0, 0.0))
             .show(ctx, |ui| {
+                ui.set_opacity(enter);
                 let (island, _) =
                     ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
                 ui.ctx().data_mut(|d| d.insert_temp(id, island));
@@ -137,27 +144,51 @@ impl NebulaApp {
                     (Page::Account, "Accounts"),
                     (Page::Settings, "Settings"),
                 ];
+                let rows: Vec<Rect> = (0..items.len())
+                    .map(|i| row(10.0 + i as f32 * 40.0, 36.0))
+                    .collect();
+                let responses: Vec<egui::Response> = items
+                    .iter()
+                    .zip(&rows)
+                    .map(|((_, text), rect)| {
+                        ui.interact(*rect, id.with(*text), Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    })
+                    .collect();
+                let selected_idx = items.iter().position(|(target, _)| {
+                    self.page == *target || (*target == Page::Home && self.page == Page::Instance)
+                });
+                let hover_idx = responses.iter().position(|r| r.hovered());
+
+                // One hover pill and one selection pill glide between rows.
+                let span = |i: usize| (10.0 + i as f32 * 40.0, 10.0 + i as f32 * 40.0 + 36.0);
+                let x_range = rows[0].x_range();
+                let span_rect = |a: f32, b: f32| {
+                    Rect::from_x_y_ranges(x_range, island.top() + a..=island.top() + b)
+                };
+                if let Some((a, b, alpha)) = motion::glide(ctx, id.with("hover-pill"), hover_idx.map(span)) {
+                    ui.painter().rect_filled(
+                        span_rect(a, b),
+                        Rounding::same(motion::INDICATOR_RADIUS),
+                        CARD.gamma_multiply(alpha),
+                    );
+                }
+                if let Some((a, b, alpha)) = motion::glide(ctx, id.with("sel-pill"), selected_idx.map(span)) {
+                    let rect = span_rect(a, b);
+                    ui.painter().rect_filled(
+                        rect,
+                        Rounding::same(motion::INDICATOR_RADIUS),
+                        CARD_HI.gamma_multiply(alpha),
+                    );
+                    let bar = Rect::from_min_size(rect.left_top(), Vec2::new(2.0, rect.height()));
+                    ui.painter()
+                        .rect_filled(bar, Rounding::ZERO, accent().gamma_multiply(alpha));
+                }
+
                 for (i, (target, text)) in items.into_iter().enumerate() {
-                    let rect = row(10.0 + i as f32 * 40.0, 36.0);
-                    let response = ui
-                        .interact(rect, id.with(text), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let selected = self.page == target
-                        || (target == Page::Home && self.page == Page::Instance);
-                    let sel_t = ctx.animate_bool_with_time(id.with(("sel", text)), selected, 0.16);
-                    let hov_t = ctx.animate_bool_with_time(id.with(("hov", text)), response.hovered(), 0.12);
-                    if hov_t > 0.0 {
-                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD.gamma_multiply(hov_t));
-                    }
-                    if sel_t > 0.0 {
-                        ui.painter().rect_filled(rect, Rounding::ZERO, CARD_HI.gamma_multiply(sel_t));
-                        let h = rect.height() * sel_t;
-                        let bar = Rect::from_center_size(
-                            egui::pos2(rect.left() + 1.0, rect.center().y),
-                            Vec2::new(2.0, h),
-                        );
-                        ui.painter().rect_filled(bar, Rounding::ZERO, accent());
-                    }
+                    let rect = rows[i];
+                    let sel_t = ctx.animate_bool_with_time(id.with(("sel", text)), selected_idx == Some(i), 0.16);
+                    let hov_t = ctx.animate_bool_with_time(id.with(("hov", text)), responses[i].hovered(), 0.12);
                     let color = lerp_color(MUTED, TEXT, sel_t.max(hov_t * 0.6));
                     nav_icon(ui.painter(), target, egui::pos2(icon_x, rect.center().y), color);
                     ui.painter().text(
@@ -167,7 +198,7 @@ impl NebulaApp {
                         FontId::proportional(14.0),
                         fade(color),
                     );
-                    if response.clicked() {
+                    if responses[i].clicked() {
                         self.page = target;
                     }
                 }

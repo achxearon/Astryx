@@ -12,7 +12,7 @@ impl NebulaApp {
         egui::Window::new("Add offline account")
             .collapsible(false)
             .resizable(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .anchor(Align2::CENTER_CENTER, [0.0, motion::rise_dy(ctx, "offline")])
             .show(ctx, |ui| {
                 ui.set_width(340.0);
                 ui.label(
@@ -149,7 +149,7 @@ impl NebulaApp {
         egui::Window::new("Sign in to Microsoft")
             .collapsible(false)
             .resizable(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .anchor(Align2::CENTER_CENTER, [0.0, motion::rise_dy(ctx, "signin")])
             .show(ctx, |ui| {
                 ui.set_width(340.0);
                 ui.horizontal_wrapped(|ui| {

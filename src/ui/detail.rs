@@ -108,6 +108,8 @@ impl NebulaApp {
         let mut tab_fade = 1.0_f32;
         let mut tab_idx = 0usize;
         ui.horizontal(|ui| {
+            let slot = ui.painter().add(egui::Shape::Noop);
+            let mut rects: Vec<(DetailTab, Rect)> = Vec::new();
             for (i, (tab, label)) in [
                 (DetailTab::Mods, "Mods"),
                 (DetailTab::Packs, "Packs"),
@@ -129,7 +131,9 @@ impl NebulaApp {
                     tab_fade = fade;
                     tab_idx = i;
                 }
-                if pill(ui, label, self.detail_tab == tab).clicked() {
+                let tab_response = motion::tab_button(ui, label, self.detail_tab == tab);
+                rects.push((tab, tab_response.rect));
+                if tab_response.clicked() {
                     self.detail_tab = tab;
                     if tab == DetailTab::Worlds {
                         self.worlds.dir.clear();
@@ -146,6 +150,26 @@ impl NebulaApp {
                     if tab == DetailTab::Packs {
                         self.refresh_packs();
                     }
+                }
+            }
+            let current = rects.iter().find(|(t, _)| *t == self.detail_tab).map(|(_, r)| *r);
+            let origin = rects.first().map_or(0.0, |(_, r)| r.left());
+            if let Some(cur) = current {
+                if let Some((a, b, alpha)) = motion::glide(
+                    ctx,
+                    egui::Id::new("detail-tab-pill"),
+                    Some((cur.left() - origin, cur.right() - origin)),
+                ) {
+                    let rect = Rect::from_x_y_ranges(origin + a..=origin + b, cur.top()..=cur.bottom());
+                    ui.painter().set(
+                        slot,
+                        egui::epaint::RectShape::new(
+                            rect,
+                            Rounding::same(motion::INDICATOR_RADIUS),
+                            CARD_HI.gamma_multiply(alpha),
+                            Stroke::new(1.0_f32, accent_dim().gamma_multiply(alpha)),
+                        ),
+                    );
                 }
             }
         });
@@ -498,13 +522,17 @@ impl NebulaApp {
         let card_w = (avail - gap * (cols as f32 - 1.0)) / cols as f32;
         let instance_dir_path = path.map(|p| p.to_path_buf());
 
-        for chunk in mods.chunks(cols) {
+        let group = path.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        for (row_i, chunk) in mods.chunks(cols).enumerate() {
             let (_, row_rect) = ui.allocate_space(Vec2::new(avail, card_h));
             for (c, entry) in chunk.iter().enumerate() {
+                let (alpha, dy) = motion::enter(ctx, "inst-mods", &group, &entry.file, row_i + c);
                 let rect = Rect::from_min_size(
-                    egui::pos2(row_rect.left() + c as f32 * (card_w + gap), row_rect.top()),
+                    egui::pos2(row_rect.left() + c as f32 * (card_w + gap), row_rect.top() + dy),
                     Vec2::new(card_w, card_h),
                 );
+                let base_opacity = ui.opacity();
+                ui.set_opacity(base_opacity * alpha);
                 let mut enabled = !entry.file.ends_with(".disabled");
                 let (tex, jar_name, jar_version) = match &instance_dir_path {
                     Some(p) => self.mod_icons.get(p, &entry.file, &entry.project_id, ctx),
@@ -541,6 +569,8 @@ impl NebulaApp {
                     .map(|(_, info)| info.version_number.clone());
 
                 let hovered = ui.rect_contains_pointer(rect);
+                let lift = motion::hover_t(ctx, ui.id().with(("mod-card", &entry.file)), hovered);
+                let lift_mark = motion::mark(ui);
                 ui.painter().add(egui::epaint::Shadow {
                     offset: Vec2::new(0.0, 6.0),
                     blur: 16.0,
@@ -552,8 +582,11 @@ impl NebulaApp {
                     Rounding::ZERO,
                     if hovered { CARD_HI } else { CARD },
                 );
-                ui.painter()
-                    .rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+                ui.painter().rect_stroke(
+                    rect,
+                    Rounding::ZERO,
+                    Stroke::new(1.0_f32, lerp_color(BORDER, accent_dim(), lift)),
+                );
 
                 // Icon
                 let icon_rect = Rect::from_min_size(
@@ -645,6 +678,8 @@ impl NebulaApp {
                         }
                     });
                 }
+                motion::shift(ui, lift_mark, -motion::LIFT * lift);
+                ui.set_opacity(base_opacity);
             }
             ui.add_space(gap);
         }

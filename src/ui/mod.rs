@@ -9,12 +9,15 @@ mod detail;
 mod home;
 mod intro;
 mod logs;
+pub(crate) mod motion;
 pub(crate) use logs::LogState;
 mod mods;
 mod new_instance;
 mod onboarding;
 mod packs;
 mod popups;
+mod project;
+pub(crate) use project::ProjectView;
 mod settings;
 mod sidebar;
 mod skin_model;
@@ -137,6 +140,7 @@ fn hover_fill(ui: &egui::Ui, id: egui::Id, hovered: bool) -> Color32 {
 }
 
 fn section_title(ui: &mut egui::Ui, text: &str) {
+    motion::section_next(ui, text);
     ui.add_space(26.0);
     ui.horizontal(|ui| {
         let (bar, _) = ui.allocate_exact_size(Vec2::new(3.0, 18.0), Sense::hover());
@@ -157,6 +161,7 @@ fn setting_toggle(ui: &mut egui::Ui, label: &str, on: &mut bool) {
 }
 
 fn page_title(ui: &mut egui::Ui, text: &str) {
+    motion::section_next(ui, text);
     ui.label(RichText::new(text).size(30.0).strong());
 }
 
@@ -209,7 +214,12 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         *on = !*on;
         response.mark_changed();
     }
-    let t = ui.ctx().animate_bool(response.id, *on);
+    let t = ui.ctx().animate_bool_with_time_and_easing(
+        response.id,
+        *on,
+        0.2,
+        egui::emath::easing::cubic_out,
+    );
     let track = lerp_color(Color32::from_rgb(54, 54, 60), accent_dim(), t);
     ui.painter().rect_filled(rect, Rounding::ZERO, track);
     let x = rect.left() + 11.0 + t * (rect.width() - 22.0);

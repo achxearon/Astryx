@@ -21,7 +21,7 @@ impl NebulaApp {
         let last = self.last_played_instance();
         if last.is_some() {
             egui::Area::new(egui::Id::new("home_actions"))
-                .anchor(Align2::RIGHT_TOP, Vec2::new(-52.0, 52.0))
+                .anchor(Align2::RIGHT_TOP, Vec2::new(-52.0, 52.0 + motion::rise_dy(ctx, "home-actions")))
                 .show(ctx, |ui| {
                     egui::Frame::none()
                         .fill(PANEL)
@@ -186,14 +186,19 @@ impl NebulaApp {
         let instances = self.instances.clone();
         let mut open: Option<String> = None;
         let mut play: Option<String> = None;
-        for row in instances.chunks(cols) {
+        for (row_i, row) in instances.chunks(cols).enumerate() {
             let (row_rect, _) = ui.allocate_exact_size(Vec2::new(avail, card_h), Sense::hover());
             for (c, inst) in row.iter().enumerate() {
+                let (alpha, dy) = motion::enter(ctx, "lib", "lib", &inst.dir, row_i + c);
                 let rect = Rect::from_min_size(
-                    egui::pos2(row_rect.left() + c as f32 * (card_w + gap), row_rect.top()),
+                    egui::pos2(row_rect.left() + c as f32 * (card_w + gap), row_rect.top() + dy),
                     Vec2::new(card_w, card_h),
                 );
+                let base_opacity = ui.opacity();
+                ui.set_opacity(base_opacity * alpha);
                 let card = ui.interact(rect, ui.id().with(("card", &inst.dir)), Sense::click());
+                let lift = motion::hover_t(ctx, card.id, ui.rect_contains_pointer(rect));
+                let lift_mark = motion::mark(ui);
                 let fill = hover_fill(ui, card.id.with("hv"), card.hovered());
                 ui.painter().add(egui::epaint::Shadow {
                     offset: Vec2::new(0.0, 6.0),
@@ -208,8 +213,11 @@ impl NebulaApp {
                     let a = if card.hovered() { 45 } else { 70 };
                     scrim(ui, rect, a);
                 }
-                ui.painter()
-                    .rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+                ui.painter().rect_stroke(
+                    rect,
+                    Rounding::ZERO,
+                    Stroke::new(1.0_f32, lerp_color(BORDER, accent_dim(), lift)),
+                );
                 ui.painter().text(
                     egui::pos2(rect.left() + 20.0, rect.top() + 26.0),
                     Align2::LEFT_CENTER,
@@ -302,6 +310,8 @@ impl NebulaApp {
                     self.delete_dir = Some(inst.dir.clone());
                 }
                 del.on_hover_cursor(egui::CursorIcon::PointingHand);
+                motion::shift(ui, lift_mark, -motion::LIFT * lift);
+                ui.set_opacity(base_opacity);
             }
             ui.add_space(gap - 6.0);
         }

@@ -350,3 +350,121 @@ pub fn install_pack(
     }
     Ok(entry)
 }
+
+fn cf_text(v: &serde_json::Value) -> String {
+    v.as_str().unwrap_or("").to_string()
+}
+
+fn cf_loader(id: u64) -> Option<&'static str> {
+    match id {
+        1 => Some("Forge"),
+        4 => Some("Fabric"),
+        5 => Some("Quilt"),
+        6 => Some("NeoForge"),
+        _ => None,
+    }
+}
+
+/// Project page data for the Browse detail view. `id` has no `cf:` prefix.
+pub fn page(key: &str, id: &str) -> Result<crate::project::ProjectPage> {
+    use crate::project::{release_versions, GalleryImage, ProjectPage, VersionRow};
+    use serde_json::Value;
+
+    let client = client(key)?;
+    let m: Value = get(&client, &format!("{API}/mods/{id}"), &[])?;
+    let d = &m["data"];
+    let desc: Value = get(&client, &format!("{API}/mods/{id}/description"), &[]).unwrap_or_default();
+    let files: Value = get(
+        &client,
+        &format!("{API}/mods/{id}/files"),
+        &[("pageSize", "50".to_string())],
+    )
+    .unwrap_or_default();
+
+    let mut links = Vec::new();
+    for (field, label) in [
+        ("sourceUrl", "Source"),
+        ("issuesUrl", "Issues"),
+        ("wikiUrl", "Wiki"),
+    ] {
+        if let Some(url) = d["links"][field].as_str().filter(|u| u.starts_with("http")) {
+            links.push((label.to_string(), url.to_string()));
+        }
+    }
+
+    let gallery = d["screenshots"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|s| GalleryImage { url: cf_text(&s["url"]), title: cf_text(&s["title"]) })
+                .filter(|g| g.url.starts_with("http"))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut loaders: Vec<String> = Vec::new();
+    let mut versions: Vec<String> = Vec::new();
+    for idx in d["latestFilesIndexes"].as_array().into_iter().flatten() {
+        versions.push(cf_text(&idx["gameVersion"]));
+        if let Some(l) = idx["modLoader"].as_u64().and_then(cf_loader) {
+            if !loaders.iter().any(|x| x == l) {
+                loaders.push(l.to_string());
+            }
+        }
+    }
+
+    let rows = files["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|f| {
+                    let tags: Vec<String> = f["gameVersions"]
+                        .as_array()
+                        .map(|g| g.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default();
+                    let file_loaders = tags
+                        .iter()
+                        .filter(|t| matches!(t.as_str(), "Forge" | "Fabric" | "Quilt" | "NeoForge"))
+                        .cloned()
+                        .collect();
+                    VersionRow {
+                        name: cf_text(&f["displayName"]),
+                        number: cf_text(&f["fileName"]),
+                        date: cf_text(&f["fileDate"]).chars().take(10).collect(),
+                        kind: match f["releaseType"].as_u64() {
+                            Some(2) => "beta",
+                            Some(3) => "alpha",
+                            _ => "release",
+                        }
+                        .to_string(),
+                        game_versions: release_versions(tags),
+                        loaders: file_loaders,
+                        downloads: f["downloadCount"].as_f64().unwrap_or(0.0) as u64,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(ProjectPage {
+        title: cf_text(&d["name"]),
+        summary: cf_text(&d["summary"]),
+        author: cf_text(&d["authors"][0]["name"]),
+        icon_url: d["logo"]["thumbnailUrl"].as_str().map(str::to_string).filter(|u| !u.is_empty()),
+        downloads: d["downloadCount"].as_f64().unwrap_or(0.0) as u64,
+        follows: None,
+        categories: d["categories"]
+            .as_array()
+            .map(|a| a.iter().map(|c| cf_text(&c["name"])).collect())
+            .unwrap_or_default(),
+        loaders,
+        game_versions: release_versions(versions),
+        links,
+        gallery,
+        body: cf_text(&desc["data"]),
+        versions: rows,
+        license: None,
+        web_url: cf_text(&d["links"]["websiteUrl"]),
+        source: "CurseForge",
+    })
+}

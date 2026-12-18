@@ -102,12 +102,14 @@ impl NebulaApp {
         let cell_w = ((avail - GAP * (columns as f32 - 1.0)) / columns as f32).floor();
         let cell_h = (cell_w * 9.0 / 16.0).floor();
         let mut delete = None;
+        let dir_key = path.to_string_lossy().into_owned();
         let mut confirm = self.shots.confirm_delete.clone();
-        for row in self.shots.list.chunks(columns) {
+        for (row_i, row) in self.shots.list.chunks(columns).enumerate() {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
-                for shot in row {
+                for (c, shot) in row.iter().enumerate() {
                     let file = shot.path.to_string_lossy().into_owned();
+                    let entrance = motion::begin(ui, "shots", &dir_key, &file, row_i + c, 0.05);
                     ui.vertical(|ui| {
                         ui.set_width(cell_w);
                         let (rect, response) = ui.allocate_exact_size(Vec2::new(cell_w, cell_h), Sense::click());
@@ -156,6 +158,7 @@ impl NebulaApp {
                             }
                         });
                     });
+                    motion::end(ui, entrance);
                 }
             });
             ui.add_space(GAP);

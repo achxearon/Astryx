@@ -143,6 +143,11 @@ impl NebulaApp {
                 "Keep Discord activity after the launcher closes",
                 &mut self.config.keep_presence,
             );
+            setting_toggle(
+                ui,
+                "Show server address in Discord activity",
+                &mut self.config.show_server,
+            );
         });
 
         if crate::config::BUNDLED_CF_KEY.is_none_or(str::is_empty) {

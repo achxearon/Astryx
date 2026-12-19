@@ -564,6 +564,11 @@ pub fn ensure_valid(session: &Session) -> Result<Session> {
     if session.offline || session.expires_at > now_secs() + 60 {
         return Ok(session.clone());
     }
+    force_refresh(session)
+}
+
+/// Refreshes the session even if its expiry time has not passed (the token may have been revoked).
+pub fn force_refresh(session: &Session) -> Result<Session> {
     let refresh_token = session
         .refresh_token
         .as_deref()

@@ -50,6 +50,7 @@ pub struct Cape {
     pub png: Option<Vec<u8>>,
 }
 
+#[derive(Clone)]
 pub enum Change {
     Skin { png: Vec<u8>, slim: bool },
     Reset,
@@ -85,6 +86,24 @@ fn send(request: reqwest::blocking::RequestBuilder) -> Result<reqwest::blocking:
 /// Applies `change` (if any), then reads the account back.
 pub fn sync(session: &Session, change: Option<Change>) -> Result<Account> {
     let session = auth::ensure_valid(session)?;
+    match sync_with(&session, change.clone()) {
+        Err(e) if e.to_string().contains("401") && !session.offline => {
+            let fresh = auth::force_refresh(&session)
+                .context("Minecraft session expired. Remove the account and add it again.")?;
+            sync_with(&fresh, change).map_err(|e| {
+                if e.to_string().contains("401") {
+                    anyhow::anyhow!("Minecraft session expired. Remove the account and add it again.")
+                } else {
+                    e
+                }
+            })
+        }
+        other => other,
+    }
+}
+
+fn sync_with(session: &Session, change: Option<Change>) -> Result<Account> {
+    let session = session.clone();
     let client = launch::shared_client();
     let token = &session.access_token;
     let active_cape = format!("{PROFILE}/capes/active");

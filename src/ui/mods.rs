@@ -53,7 +53,9 @@ impl NebulaApp {
             // already running to finish, so the newest text always wins.
             let pending = egui::Id::new("browse-search-edited");
             if response.changed() {
-                ctx.data_mut(|d| d.insert_temp(pending, ctx.input(|i| i.time)));
+                // Read the time first: `ctx.input` inside `ctx.data_mut` locks twice and deadlocks.
+                let now = ctx.input(|i| i.time);
+                ctx.data_mut(|d| d.insert_temp(pending, now));
             }
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 search = true;

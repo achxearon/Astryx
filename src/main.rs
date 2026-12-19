@@ -821,7 +821,7 @@ impl eframe::App for NebulaApp {
             .and_then(|dir| self.instances.iter().find(|i| &i.dir == dir))
             .map(|i| format!("{} · {}", i.name, i.mc_version));
         self.presence
-            .update(self.config.discord_presence, self.config.keep_presence, viewing);
+            .update(self.config.discord_presence, self.config.keep_presence, self.config.show_server, viewing);
 
         if self.page != previous_page {
             if !self.is_any_launch_active() {

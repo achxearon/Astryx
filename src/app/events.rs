@@ -131,6 +131,11 @@ impl NebulaApp {
                                         self.presence.game_started(
                                             launch.name.clone(),
                                             launch.mc_version.clone(),
+                                            self.instances
+                                                .iter()
+                                                .find(|i| i.name == launch.name)
+                                                .and_then(|i| crate::launch::instance_dir(&i.dir).ok())
+                                                .unwrap_or_default(),
                                             launch.child.clone(),
                                         );
                                     }

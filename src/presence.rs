@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "1581237058545127557";
-const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png";
+const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png?v=2";
 const SITE_URL: &str = "https://astryxlauncher.xyz.ci";
 const TICK: Duration = Duration::from_secs(3);
 /// The helper re-sends its activity this often, so it survives a Discord restart.
 const REFRESH: Duration = Duration::from_secs(15);
+const SERVER_FILE: &str = "astryx-server.txt";
 const WATCH_FLAG: &str = "--presence-watch";
 
 #[cfg(unix)]
@@ -26,6 +27,8 @@ type Pipe = std::fs::File;
 struct Game {
     name: String,
     version: String,
+    /// Instance folder, where the AstryxClient mod writes the current server.
+    dir: PathBuf,
     started: u64,
     child: Arc<Mutex<Option<Child>>>,
 }
@@ -35,6 +38,8 @@ struct State {
     enabled: bool,
     /// Keep the activity alive after the launcher closes.
     keep: bool,
+    /// Show the server address the player is on.
+    show_server: bool,
     /// Instance open in the launcher, as "name · version".
     viewing: Option<String>,
     games: Vec<Game>,
@@ -51,20 +56,21 @@ impl Presence {
         Self(state)
     }
 
-    pub fn update(&self, enabled: bool, keep: bool, viewing: Option<String>) {
+    pub fn update(&self, enabled: bool, keep: bool, show_server: bool, viewing: Option<String>) {
         if let Ok(mut s) = self.0.lock() {
             s.enabled = enabled;
             s.keep = keep;
+            s.show_server = show_server;
             s.viewing = viewing;
         }
     }
 
-    pub fn game_started(&self, name: String, version: String, child: Arc<Mutex<Option<Child>>>) {
+    pub fn game_started(&self, name: String, version: String, dir: PathBuf, child: Arc<Mutex<Option<Child>>>) {
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
         if let Ok(mut s) = self.0.lock() {
-            s.games.push(Game { name, version, started, child });
+            s.games.push(Game { name, version, dir, started, child });
         }
     }
 
@@ -83,10 +89,11 @@ impl Presence {
             let (name, version) = game.map(|g| (g.name.as_str(), g.version.as_str())).unwrap_or_default();
             let discord = discord_pid == Some(pid);
             covered |= discord;
-            spawn_helper(pid, started, version, name, Some(&dir), discord);
+            let server_dir = game.filter(|_| s.show_server).map(|g| g.dir.as_path());
+            spawn_helper(pid, started, version, name, Some(&dir), discord, server_dir);
         }
         if let (Some(g), Some(pid), false) = (discord_game, discord_pid, covered) {
-            spawn_helper(pid, g.started, &g.version, &g.name, None, true);
+            spawn_helper(pid, g.started, &g.version, &g.name, None, true, Some(&g.dir).filter(|_| s.show_server).map(PathBuf::as_path));
         }
     }
 }
@@ -99,10 +106,29 @@ fn buttons() -> Value {
     json!([{ "label": "Website", "url": SITE_URL }])
 }
 
-fn playing(name: &str, version: &str, started: u64) -> Value {
+/// Server written by the AstryxClient mod to `astryx-server.txt` in the
+/// instance folder. Empty or missing means singleplayer or the menu; a file
+/// older than the game session is left over from an earlier run.
+fn server_of(dir: &Path, started: u64) -> Option<String> {
+    let file = dir.join(SERVER_FILE);
+    let modified = std::fs::metadata(&file).ok()?.modified().ok()?;
+    let modified = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+    if modified < started {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let text = text.trim();
+    (!text.is_empty() && text.len() <= 100).then(|| text.to_string())
+}
+
+fn playing(name: &str, version: &str, started: u64, server: Option<&str>) -> Value {
+    let state = match server {
+        Some(s) => format!("On {s} · Minecraft {version}"),
+        None => format!("Minecraft {version}"),
+    };
     json!({
         "details": format!("Playing {name}"),
-        "state": format!("Minecraft {version}"),
+        "state": state,
         "timestamps": { "start": started },
         "assets": assets(),
         "buttons": buttons(),
@@ -121,7 +147,10 @@ fn activity(state: &mut State) -> Value {
     }
     let assets = assets();
     match (state.games.last(), &state.viewing) {
-        (Some(g), _) => playing(&g.name, &g.version, g.started),
+        (Some(g), _) => {
+            let server = if state.show_server { server_of(&g.dir, g.started) } else { None };
+            playing(&g.name, &g.version, g.started, server.as_deref())
+        }
         (None, Some(v)) => json!({ "details": "Browsing Astryx", "state": v, "assets": assets, "buttons": buttons() }),
         (None, None) => json!({ "details": "Browsing Astryx", "assets": assets, "buttons": buttons() }),
     }
@@ -231,7 +260,8 @@ fn connect() -> Option<Pipe> {
 
 /// Runs the headless watcher when started with `--presence-watch`.
 /// Arguments: game pid, start time, Minecraft version, instance name, and
-/// optionally the instance folder (playtime) and "1" or "0" (Discord activity).
+/// optionally the instance folder (playtime), "1" or "0" (Discord activity),
+/// and the instance folder to read the server from (empty: hide the server).
 /// Returns true when the process was a helper and should exit.
 pub fn run_helper() -> bool {
     let args: Vec<String> = std::env::args().collect();
@@ -246,7 +276,8 @@ pub fn run_helper() -> bool {
     ) {
         let dir = args.get(6).filter(|d| !d.is_empty()).map(PathBuf::from);
         let discord = args.get(7).is_none_or(|a| a == "1");
-        watch(pid, started, version, name, dir.as_deref(), discord);
+        let server_dir = args.get(8).filter(|d| !d.is_empty()).map(PathBuf::from);
+        watch(pid, started, version, name, dir.as_deref(), discord, server_dir.as_deref());
     }
     true
 }
@@ -263,9 +294,9 @@ fn helper_running() -> bool {
     read_helper_pid().is_some_and(|pid| pid != std::process::id() && process_alive(pid))
 }
 
-fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool) {
+fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool, server_dir: Option<&Path>) {
     if discord {
-        watch_activity(game, started, version, name);
+        watch_activity(game, started, version, name, server_dir);
     } else {
         while process_alive(game) {
             std::thread::sleep(TICK);
@@ -276,12 +307,12 @@ fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>,
     }
 }
 
-fn watch_activity(game: u32, started: u64, version: &str, name: &str) {
+fn watch_activity(game: u32, started: u64, version: &str, name: &str, server_dir: Option<&Path>) {
     let me = std::process::id();
     if let Some(f) = helper_file() {
         let _ = std::fs::write(f, me.to_string());
     }
-    let wanted = playing(name, version, started);
+    let mut wanted = Value::Null;
     let mut pipe: Option<Pipe> = None;
     let mut sent_at: Option<Instant> = None;
     let mut nonce = 0u64;
@@ -289,6 +320,11 @@ fn watch_activity(game: u32, started: u64, version: &str, name: &str) {
     while process_alive(game) && read_helper_pid() == Some(me) {
         if pipe.is_none() {
             pipe = connect();
+            sent_at = None;
+        }
+        let now = playing(name, version, started, server_dir.and_then(|d| server_of(d, started)).as_deref());
+        if now != wanted {
+            wanted = now;
             sent_at = None;
         }
         if let Some(p) = pipe.as_mut() {
@@ -311,7 +347,7 @@ fn watch_activity(game: u32, started: u64, version: &str, name: &str) {
     }
 }
 
-fn spawn_helper(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool) {
+fn spawn_helper(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool, server_dir: Option<&Path>) {
     // The AppImage path, not current_exe(): that one points into a temporary mount.
     let exe = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
@@ -325,6 +361,7 @@ fn spawn_helper(game: u32, started: u64, version: &str, name: &str, dir: Option<
         .arg(name)
         .arg(dir.map(|d| d.as_os_str().to_owned()).unwrap_or_default())
         .arg(if discord { "1" } else { "0" })
+        .arg(server_dir.map(|d| d.as_os_str().to_owned()).unwrap_or_default())
         .env_remove("APPIMAGE")
         .env_remove("APPDIR")
         .env_remove("ARGV0")
@@ -416,7 +453,7 @@ mod tests {
         let started = crate::playtime::now_ms() - 126_000;
         let pid = game.id();
         let waiter = std::thread::spawn(move || game.wait());
-        watch(pid, started, "1.21", "Test", Some(&dir), false);
+        watch(pid, started, "1.21", "Test", Some(&dir), false, None);
         waiter.join().unwrap().unwrap();
         let p = crate::playtime::load(&dir);
         assert!((126..=130).contains(&p.total_secs), "got {}", p.total_secs);

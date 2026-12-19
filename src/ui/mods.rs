@@ -49,8 +49,26 @@ impl NebulaApp {
                     .margin(Vec2::new(14.0, 12.0))
                     .desired_width((ui.available_width() - right).max(160.0)),
             );
+            // Search while typing: wait for a short pause, and for any search
+            // already running to finish, so the newest text always wins.
+            let pending = egui::Id::new("browse-search-edited");
+            if response.changed() {
+                ctx.data_mut(|d| d.insert_temp(pending, ctx.input(|i| i.time)));
+            }
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 search = true;
+                ctx.data_mut(|d| d.remove::<f64>(pending));
+            }
+            if let Some(edited) = ctx.data(|d| d.get_temp::<f64>(pending)) {
+                let wait = edited + 0.3 - ctx.input(|i| i.time);
+                if wait > 0.0 {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+                } else if self.mod_searching {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                } else {
+                    search = true;
+                    ctx.data_mut(|d| d.remove::<f64>(pending));
+                }
             }
             // Modpacks come from Modrinth only.
             if !modpacks {

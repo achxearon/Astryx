@@ -86,7 +86,15 @@ impl NebulaApp {
     /// Right-side panel showing all in-flight installs/launches with per-task
     /// progress, logs, and individual cancel buttons.
     pub(crate) fn launch_panel(&mut self, ctx: &egui::Context) {
-        if self.active_launches.is_empty() {
+        // The panel slides in from the right edge and back out when it empties.
+        let open = !self.active_launches.is_empty();
+        let slide = ctx.animate_bool_with_time_and_easing(
+            egui::Id::new("launch-panel-open"),
+            open,
+            0.4,
+            egui::emath::easing::cubic_out,
+        );
+        if !open && slide <= 0.0 {
             return;
         }
         // Snapshot launch data for rendering; actions are applied after egui
@@ -133,151 +141,166 @@ impl NebulaApp {
                 )
             })
             .collect();
+        // While the panel slides out it still shows the rows it had.
+        let rows_id = egui::Id::new("launch-rows");
+        let rows: Vec<LaunchRow> = if open {
+            ctx.data_mut(|d| d.insert_temp(rows_id, rows.clone()));
+            rows
+        } else {
+            ctx.data(|d| d.get_temp(rows_id)).unwrap_or_default()
+        };
 
         let mut cancel_ids: Vec<u64> = Vec::new();
         let mut dismiss_ids: Vec<u64> = Vec::new();
         let mut stop_ids: Vec<u64> = Vec::new();
 
+        const PANEL_W: f32 = 340.0;
         egui::SidePanel::right("launch_panel")
-            .default_width(340.0)
+            .exact_width(PANEL_W * slide)
             .resizable(false)
-            .frame(
-                egui::Frame::none()
-                    .fill(PANEL)
-                    .inner_margin(egui::Margin::symmetric(10.0, 10.0)),
-            )
+            .frame(egui::Frame::none().fill(PANEL))
             .show(ctx, |ui| {
-                ui.label(RichText::new("Active launches").size(13.0).strong());
-                ui.add_space(8.0);
+                // The content keeps its full width and rides along with the panel's
+                // left edge, so it is pushed in from the right instead of squeezed.
+                let panel = ui.max_rect();
+                let content = Rect::from_min_size(
+                    egui::pos2(panel.left() + 10.0, panel.top() + 10.0),
+                    Vec2::new(PANEL_W - 20.0, (panel.height() - 20.0).max(0.0)),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(content), |ui| {
+                ui.set_opacity(slide);
+                    ui.label(RichText::new("Active launches").size(13.0).strong());
+                    ui.add_space(8.0);
 
-                for (id, name, done, cancelled, failed, progress_text, mc_version, game) in &rows {
-                    if !mc_version.is_empty() {
-                        self.art.request(mc_version, ctx);
-                    }
-                    let art_tex = self.art.get(mc_version).cloned();
-                    egui::Frame::none()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .rounding(Rounding::ZERO)
-                        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
-                        .show(ui, |ui| {
-                            if let Some(tex) = &art_tex {
-                                let (banner, _) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 40.0),
-                                    Sense::hover(),
-                                );
-                                art::paint_cover(ui, tex, banner);
-                                ui::scrim(ui, banner, 30);
-                                ui.add_space(6.0);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(name).size(13.0).strong());
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if *done {
-                                        if failed.is_some() {
-                                            ui.label(
-                                                RichText::new("FAILED")
-                                                    .color(Color32::from_rgb(240, 120, 120))
-                                                    .size(10.0)
-                                                    .strong(),
-                                            );
-                                        } else if *cancelled {
-                                            ui.label(
-                                                RichText::new("Cancelled")
-                                                    .color(MUTED)
-                                                    .size(10.0),
-                                            );
-                                        } else if *game == Some(true) {
-                                            ui.label(
-                                                RichText::new("● Running")
-                                                    .color(Color32::from_rgb(104, 217, 150))
-                                                    .size(10.0)
-                                                    .strong(),
-                                            );
-                                        } else if *game == Some(false) {
-                                            ui.label(RichText::new("Closed").color(MUTED).size(10.0));
-                                        } else {
-                                            ui.label(
-                                                RichText::new("Done")
-                                                    .color(Color32::from_rgb(104, 217, 150))
-                                                    .size(10.0),
-                                            );
-                                        }
-                                        if *game == Some(true) {
-                                            // Two clicks, so a stray click does not end the game.
-                                            let key = egui::Id::new(("stop-game", *id));
-                                            let now = ui.input(|i| i.time);
-                                            let armed = ui
-                                                .ctx()
-                                                .data(|d| d.get_temp::<f64>(key))
-                                                .is_some_and(|t| now - t < 4.0);
-                                            let text = if armed { "Confirm stop" } else { "Stop" };
-                                            let stop = egui::Button::new(RichText::new(text).color(Color32::WHITE))
-                                                .fill(Color32::from_rgb(90, 60, 60))
-                                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
-                                                .rounding(Rounding::ZERO)
-                                                .min_size(Vec2::new(64.0, 28.0));
-                                            if ui.add(stop).clicked() {
-                                                if armed {
-                                                    ui.ctx().data_mut(|d| d.remove::<f64>(key));
-                                                    stop_ids.push(*id);
-                                                } else {
-                                                    ui.ctx().data_mut(|d| d.insert_temp(key, now));
-                                                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(4100));
+                    for (id, name, done, cancelled, failed, progress_text, mc_version, game) in &rows {
+                        if !mc_version.is_empty() {
+                            self.art.request(mc_version, ctx);
+                        }
+                        let art_tex = self.art.get(mc_version).cloned();
+                        egui::Frame::none()
+                            .fill(CARD)
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .rounding(Rounding::ZERO)
+                            .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+                            .show(ui, |ui| {
+                                if let Some(tex) = &art_tex {
+                                    let (banner, _) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 40.0),
+                                        Sense::hover(),
+                                    );
+                                    art::paint_cover(ui, tex, banner);
+                                    ui::scrim(ui, banner, 30);
+                                    ui.add_space(6.0);
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(name).size(13.0).strong());
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if *done {
+                                            if failed.is_some() {
+                                                ui.label(
+                                                    RichText::new("FAILED")
+                                                        .color(Color32::from_rgb(240, 120, 120))
+                                                        .size(10.0)
+                                                        .strong(),
+                                                );
+                                            } else if *cancelled {
+                                                ui.label(
+                                                    RichText::new("Cancelled")
+                                                        .color(MUTED)
+                                                        .size(10.0),
+                                                );
+                                            } else if *game == Some(true) {
+                                                ui.label(
+                                                    RichText::new("● Running")
+                                                        .color(Color32::from_rgb(104, 217, 150))
+                                                        .size(10.0)
+                                                        .strong(),
+                                                );
+                                            } else if *game == Some(false) {
+                                                ui.label(RichText::new("Closed").color(MUTED).size(10.0));
+                                            } else {
+                                                ui.label(
+                                                    RichText::new("Done")
+                                                        .color(Color32::from_rgb(104, 217, 150))
+                                                        .size(10.0),
+                                                );
+                                            }
+                                            if *game == Some(true) {
+                                                // Two clicks, so a stray click does not end the game.
+                                                let key = egui::Id::new(("stop-game", *id));
+                                                let now = ui.input(|i| i.time);
+                                                let armed = ui
+                                                    .ctx()
+                                                    .data(|d| d.get_temp::<f64>(key))
+                                                    .is_some_and(|t| now - t < 4.0);
+                                                let text = if armed { "Confirm stop" } else { "Stop" };
+                                                let stop = egui::Button::new(RichText::new(text).color(Color32::WHITE))
+                                                    .fill(Color32::from_rgb(90, 60, 60))
+                                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
+                                                    .rounding(Rounding::ZERO)
+                                                    .min_size(Vec2::new(64.0, 28.0));
+                                                if ui.add(stop).clicked() {
+                                                    if armed {
+                                                        ui.ctx().data_mut(|d| d.remove::<f64>(key));
+                                                        stop_ids.push(*id);
+                                                    } else {
+                                                        ui.ctx().data_mut(|d| d.insert_temp(key, now));
+                                                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(4100));
+                                                    }
                                                 }
+                                            } else if ui
+                                                .add(ghost_button("Dismiss").small())
+                                                .clicked()
+                                            {
+                                                dismiss_ids.push(*id);
                                             }
                                         } else if ui
-                                            .add(ghost_button("Dismiss").small())
+                                            .add(
+                                                egui::Button::new(RichText::new("Cancel").color(Color32::WHITE))
+                                                    .fill(Color32::from_rgb(90, 60, 60))
+                                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
+                                                    .rounding(Rounding::ZERO)
+                                                    .min_size(Vec2::new(64.0, 28.0)),
+                                            )
                                             .clicked()
                                         {
-                                            dismiss_ids.push(*id);
+                                            cancel_ids.push(*id);
                                         }
-                                    } else if ui
-                                        .add(
-                                            egui::Button::new(RichText::new("Cancel").color(Color32::WHITE))
-                                                .fill(Color32::from_rgb(90, 60, 60))
-                                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(150, 90, 90)))
-                                                .rounding(Rounding::ZERO)
-                                                .min_size(Vec2::new(64.0, 28.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        cancel_ids.push(*id);
-                                    }
+                                    });
                                 });
-                            });
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(progress_text).color(MUTED).size(11.0),
-                            );
-                                            ui.add_space(6.0);
-                            let (rect, _) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), 4.0),
-                                Sense::hover(),
-                            );
-                            let painter = ui.painter().with_clip_rect(rect);
-                            painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgb(36, 36, 41));
-                            if *done {
-                                let color = if failed.is_some() {
-                                    Color32::from_rgb(240, 120, 120)
-                                } else {
-                                    accent_dim()
-                                };
-                                painter.rect_filled(rect, Rounding::ZERO, color);
-                            } else {
-                                // Indeterminate: a segment sweeping across the bar.
-                                let t = (ui.input(|i| i.time) * 0.8).fract() as f32;
-                                let seg = rect.width() * 0.3;
-                                let x = rect.left() - seg + (rect.width() + seg) * t;
-                                let fill = Rect::from_min_max(
-                                    egui::pos2(x, rect.top()),
-                                    egui::pos2(x + seg, rect.bottom()),
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(progress_text).color(MUTED).size(11.0),
                                 );
-                                painter.rect_filled(fill, Rounding::ZERO, accent_dim());
-                            }
-                        });
-                    ui.add_space(8.0);
-                }
+                                                ui.add_space(6.0);
+                                let (rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 4.0),
+                                    Sense::hover(),
+                                );
+                                let painter = ui.painter().with_clip_rect(rect);
+                                painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgb(36, 36, 41));
+                                if *done {
+                                    let color = if failed.is_some() {
+                                        Color32::from_rgb(240, 120, 120)
+                                    } else {
+                                        accent_dim()
+                                    };
+                                    painter.rect_filled(rect, Rounding::ZERO, color);
+                                } else {
+                                    // Indeterminate: a segment sweeping across the bar.
+                                    let t = (ui.input(|i| i.time) * 0.8).fract() as f32;
+                                    let seg = rect.width() * 0.3;
+                                    let x = rect.left() - seg + (rect.width() + seg) * t;
+                                    let fill = Rect::from_min_max(
+                                        egui::pos2(x, rect.top()),
+                                        egui::pos2(x + seg, rect.bottom()),
+                                    );
+                                    painter.rect_filled(fill, Rounding::ZERO, accent_dim());
+                                }
+                            });
+                        ui.add_space(8.0);
+                    }
+                });
             });
 
         for id in cancel_ids {

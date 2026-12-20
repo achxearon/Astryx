@@ -25,6 +25,8 @@ pub(crate) struct SkinState {
     moved: f64,
     /// Where the player looks, so it glances around like a real one.
     look: skin_model::Look,
+    /// When the player crouches.
+    sneak: skin_model::Sneak,
     /// Front of every cape, for the picker.
     cape_tex: Vec<(String, egui::TextureHandle)>,
 }
@@ -189,6 +191,7 @@ impl NebulaApp {
                 head_yaw,
                 head_pitch,
                 swing: 0.03 + 0.035 * (now as f32 * 1.6).sin(),
+                crouch: self.skins.sneak.at(now),
             };
             skin_model::paint_model(ui, t, slim, self.skins.model_cape, rect, self.skins.yaw, pitch, &pose);
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
@@ -266,7 +269,7 @@ impl NebulaApp {
         }
     }
 
-    pub(crate) fn account_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(crate) fn account_ui(&mut self, ui: &mut egui::Ui) {
         page_title(ui, "Accounts");
         ui.add_space(12.0);
         egui::Frame::none()
@@ -276,8 +279,12 @@ impl NebulaApp {
                 ui.set_width(ui.available_width());
                 self.accounts_section(ui);
             });
+    }
 
-        section_title(ui, "Skin");
+    /// The Skins tab: the 3D preview, skin controls and the saved skins.
+    pub(crate) fn skins_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        page_title(ui, "Skins");
+        ui.add_space(12.0);
         let Some(session) = self.session.clone().filter(|s| !s.offline) else {
             ui.label(RichText::new("Sign in with a Microsoft account to change your skin.").color(MUTED));
             return;

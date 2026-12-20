@@ -13,6 +13,18 @@ const SIZE: usize = 120;
 pub(crate) const LOGO: usize = 32;
 const GROW: f32 = 1.4;
 const OUT: f32 = 0.8;
+/// Length of the ending when the window is pulled in with it.
+const OUT_WARP: f32 = 2.1;
+/// Share of the ending the window needs to fall in; the hole closes after.
+const SINK_END: f32 = 0.85;
+/// Turn in radians the middle of the window picks up while it falls; low keeps
+/// the fall nearly straight.
+const TWIST: f32 = 0.7;
+/// How much later the edge of the window starts to fall than its centre.
+const LAG: f32 = 0.9;
+/// Cells of the mesh the frozen window is drawn on.
+const GRID_X: usize = 64;
+const GRID_Y: usize = 40;
 const MIN_HOLD: f32 = 2.2;
 const HOLE: f32 = 0.2;
 /// Longest wait for the game window after the process has started.
@@ -39,6 +51,11 @@ pub(crate) struct BlackHole {
     spawned: Option<f64>,
     checked: f64,
     ready: bool,
+    /// The launcher as it looked when the launch began, for the ending.
+    shot: Option<egui::TextureHandle>,
+    shot_asked: bool,
+    /// The ending pulls `shot` in; without it the hole only shrinks.
+    warp: bool,
 }
 
 impl BlackHole {
@@ -55,6 +72,9 @@ impl BlackHole {
             spawned: None,
             checked: 0.0,
             ready: false,
+            shot: None,
+            shot_asked: false,
+            warp: false,
         }
     }
 }
@@ -211,6 +231,66 @@ fn render(W: usize, scale: f32, spin: f32, flow: Option<f32>) -> egui::ColorImag
     egui::ColorImage { size: [W, W], pixels: px }
 }
 
+/// Where a point of the frozen window is once it has fallen `sink` (0..1) of
+/// the way into the hole at `c`, and how opaque it still is. The middle falls
+/// first and the edge follows `LAG` later, so the picture is stretched into
+/// streaks around the hole before all of it drops in and flattens into the
+/// disk. `reach` is the distance from `c` to the farthest corner.
+fn fall(p: egui::Pos2, c: egui::Pos2, reach: f32, sink: f32) -> (egui::Pos2, f32) {
+    let d = p - c;
+    let r = d.length();
+    let u = (r / reach).clamp(0.0, 1.0);
+    let s = (sink * (1.0 + LAG) - u * LAG).clamp(0.0, 1.0);
+    let e = s * s;
+    if r < 0.001 {
+        return (c, 1.0 - smooth(0.8, 1.0, e));
+    }
+    let twist = TWIST * e * (1.0 - 0.35 * u);
+    let (sin, cos) = twist.sin_cos();
+    let rho = r * (1.0 - e);
+    let (dx, dy) = (d.x / r, d.y / r);
+    let (x, y) = (dx * cos - dy * sin, dx * sin + dy * cos);
+    // Matter settles into the plane of the disk, which is seen from the side.
+    let pos = c + Vec2::new(x * rho, y * rho * (1.0 - 0.5 * e));
+    (pos, 1.0 - smooth(0.8, 1.0, e))
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The frozen window as a grid of triangles with every corner moved by [`fall`].
+fn window_mesh(tex: egui::TextureId, rect: Rect, c: egui::Pos2, sink: f32) -> egui::Mesh {
+    let reach = [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()]
+        .iter()
+        .map(|corner| (*corner - c).length())
+        .fold(1.0, f32::max);
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for j in 0..=GRID_Y {
+        for i in 0..=GRID_X {
+            let (fx, fy) = (i as f32 / GRID_X as f32, j as f32 / GRID_Y as f32);
+            let p = rect.min + Vec2::new(fx * rect.width(), fy * rect.height());
+            let (pos, alpha) = fall(p, c, reach, sink);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: egui::pos2(fx, fy),
+                color: Color32::from_white_alpha((alpha * 255.0) as u8),
+            });
+        }
+    }
+    let row = (GRID_X + 1) as u32;
+    for j in 0..GRID_Y as u32 {
+        for i in 0..GRID_X as u32 {
+            let a = j * row + i;
+            let (b, c2) = (a + 1, a + row);
+            mesh.add_triangle(a, b, c2);
+            mesh.add_triangle(b, c2 + 1, c2);
+        }
+    }
+    mesh
+}
+
 impl NebulaApp {
     pub(crate) fn blackhole_overlay(&mut self, ctx: &egui::Context) {
         let Some(mut bh) = self.blackhole.take() else { return };
@@ -245,13 +325,37 @@ impl NebulaApp {
         // keeps the launcher open so the problem can be seen.
         let close = finished && alive && self.config.close_after_launch;
         let status = if finished { "Waiting for the game window...".to_string() } else { status };
+        // Photograph the launcher in the first frame, before the overlay has
+        // painted anything, so the ending can pull the window into the hole.
+        if bh.shot.is_none() {
+            if !bh.shot_asked {
+                bh.shot_asked = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+            }
+            let image = ctx.input(|i| {
+                i.raw.events.iter().find_map(|event| match event {
+                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                    _ => None,
+                })
+            });
+            if let Some(image) = image {
+                bh.shot = Some(ctx.load_texture("blackhole-shot", (*image).clone(), egui::TextureOptions::LINEAR));
+            }
+        }
         if bh.end.is_none() && bh.ready && t >= MIN_HOLD {
             bh.end = Some(now);
+            bh.warp = bh.shot.is_some();
         }
 
-        let o = bh.end.map_or(0.0, |e| ((now - e) as f32 / OUT).clamp(0.0, 1.0));
+        let warp = bh.warp;
+        let out = if warp { OUT_WARP } else { OUT };
+        let o = bh.end.map_or(0.0, |e| ((now - e) as f32 / out).clamp(0.0, 1.0));
+        // With the window: it falls first, then the hole closes and the view returns.
+        let sink = if warp { (o / SINK_END).clamp(0.0, 1.0) } else { 0.0 };
+        let shrink = if warp { ((o - SINK_END) / (1.0 - SINK_END)).clamp(0.0, 1.0) } else { o };
+        let reveal = if warp { ((o - 0.88) / 0.12).clamp(0.0, 1.0) } else { o };
         let grow = 1.0 - (1.0 - (t / GROW).clamp(0.0, 1.0)).powi(3);
-        let scale = grow * (1.0 - o * o);
+        let scale = grow * (1.0 - shrink * shrink);
         bh.flow += dt * (1.0 + 2.0 * grow + 6.0 * o * o) * 1.8;
         bh.spin += dt * 0.9 * (1.0 + 5.0 * o);
 
@@ -272,9 +376,9 @@ impl NebulaApp {
         let screen = ctx.screen_rect();
         let side = screen.width().min(screen.height()) * 0.8;
         let img_rect = Rect::from_center_size(screen.center() - Vec2::new(0.0, 10.0), Vec2::splat(side));
-        let dim = (170.0 * (t / 0.7).clamp(0.0, 1.0) * (1.0 - o)) as u8;
+        let dim = (170.0 * (t / 0.7).clamp(0.0, 1.0) * (1.0 - reveal)) as u8;
         let text_a = ((t - 0.9) / 0.5).clamp(0.0, 1.0) * (1.0 - o * 3.0).clamp(0.0, 1.0);
-        let flash = (1.0 - ((o - 0.85).abs() / 0.15)).clamp(0.0, 1.0);
+        let flash = (1.0 - ((o - SINK_END).abs() / 0.15)).clamp(0.0, 1.0);
 
         let mut skip = false;
         egui::Area::new(egui::Id::new("blackhole"))
@@ -283,6 +387,12 @@ impl NebulaApp {
             .show(ctx, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
                 let painter = ui.painter_at(rect);
+                if let (true, Some(shot)) = (warp, bh.shot.as_ref()) {
+                    // The frozen launcher hides the live one and falls into the hole.
+                    let space = Color32::from_rgb(4, 2, 14).gamma_multiply(1.0 - reveal);
+                    painter.rect_filled(rect, Rounding::ZERO, space);
+                    painter.add(egui::Shape::mesh(window_mesh(shot.id(), screen, img_rect.center(), sink)));
+                }
                 painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgba_unmultiplied(4, 2, 14, dim));
                 painter.image(
                     tex.id(),
@@ -331,6 +441,27 @@ impl NebulaApp {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn window_stays_put_then_falls_into_the_hole() {
+        let (c, reach) = (egui::pos2(400.0, 300.0), 500.0);
+        for p in [egui::pos2(0.0, 0.0), egui::pos2(700.0, 120.0), egui::pos2(400.0, 590.0)] {
+            let (at, alpha) = fall(p, c, reach, 0.0);
+            assert!((at - p).length() < 0.01 && alpha > 0.99, "unmoved at the start");
+            let (at, alpha) = fall(p, c, reach, 1.0);
+            assert!((at - c).length() < 0.01 && alpha < 0.01, "gone at the end");
+        }
+    }
+
+    #[test]
+    fn middle_falls_before_the_edge() {
+        let (c, reach) = (egui::pos2(400.0, 300.0), 500.0);
+        let moved = |r: f32| 1.0 - (fall(c + Vec2::new(r, 0.0), c, reach, 0.3).0 - c).length() / r;
+        assert!(moved(60.0) > 0.15, "near the hole it has already moved in");
+        assert!(moved(480.0) < 0.02, "the edge has barely moved");
+    }
+
     /// Rewrites `assets/icon.png` from the logo: `cargo test write_icon -- --ignored`.
     #[test]
     #[ignore]

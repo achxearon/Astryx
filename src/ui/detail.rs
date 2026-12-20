@@ -30,7 +30,7 @@ impl NebulaApp {
             painter.text(
                 egui::pos2(back_rect.left() + 22.0, back_rect.center().y),
                 Align2::LEFT_CENTER,
-                "Home",
+                "Back",
                 FontId::proportional(14.0),
                 back_color,
             );

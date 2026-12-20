@@ -176,18 +176,34 @@ impl Art {
 }
 
 pub fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect) {
+    paint_cover_with(ui, tex, rect, 1.0, egui::Vec2::ZERO, 1.0);
+}
+
+/// [`paint_cover`] with the picture magnified by `zoom` (1 or more), moved by
+/// `pan` (a share of the visible part, kept inside the picture) and drawn at
+/// `alpha` opacity.
+pub fn paint_cover_with(ui: &egui::Ui, tex: &egui::TextureHandle, rect: Rect, zoom: f32, pan: egui::Vec2, alpha: f32) {
     let size = tex.size_vec2();
     let tex_aspect = size.x / size.y;
     let rect_aspect = rect.width() / rect.height().max(1.0);
-    let uv = if rect_aspect > tex_aspect {
+    let fit = if rect_aspect > tex_aspect {
         let h = tex_aspect / rect_aspect;
         Rect::from_min_max(egui::pos2(0.0, (1.0 - h) / 2.0), egui::pos2(1.0, (1.0 + h) / 2.0))
     } else {
         let w = rect_aspect / tex_aspect;
         Rect::from_min_max(egui::pos2((1.0 - w) / 2.0, 0.0), egui::pos2((1.0 + w) / 2.0, 1.0))
     };
+    let view = fit.size() / zoom.max(1.0);
+    let half = view / 2.0;
+    let centre = fit.center() + egui::Vec2::new(pan.x * view.x, pan.y * view.y);
+    let centre = egui::pos2(
+        centre.x.clamp(fit.left() + half.x, fit.right() - half.x),
+        centre.y.clamp(fit.top() + half.y, fit.bottom() - half.y),
+    );
+    let uv = Rect::from_center_size(centre, view);
     egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
         .uv(uv)
+        .tint(egui::Color32::from_white_alpha((alpha.clamp(0.0, 1.0) * 255.0) as u8))
         .rounding(Rounding::ZERO)
         .paint_at(ui, rect);
 }

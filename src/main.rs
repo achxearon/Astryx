@@ -85,6 +85,9 @@ enum Page {
     Settings,
     Instance,
     Account,
+    Skins,
+    Patch,
+    Help,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -743,7 +746,7 @@ impl eframe::App for NebulaApp {
                 .iter()
                 .find_map(|file| file.path.clone())
         }) {
-            if self.page == Page::Account && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
+            if self.page == Page::Skins && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
                 self.choose_skin(ctx, &path);
             } else if is_modpack_file(&path) {
                 self.import_path = path.to_string_lossy().to_string();
@@ -757,6 +760,10 @@ impl eframe::App for NebulaApp {
 
         self.bottom_bar(ctx);
         self.sidebar(ctx);
+        self.top_bar(ctx);
+        if self.page == Page::Home {
+            self.play_bar(ctx);
+        }
         self.launch_panel(ctx);
         self.blackhole_overlay(ctx);
 
@@ -765,16 +772,19 @@ impl eframe::App for NebulaApp {
             let rank = |p: Page| match p {
                 Page::Home => 0,
                 Page::Instance | Page::New => 1,
-                Page::Mods => 2,
-                Page::Account => 3,
-                Page::Settings => 4,
+                Page::Skins => 2,
+                Page::Patch => 3,
+                Page::Mods => 4,
+                Page::Account => 5,
+                Page::Settings => 6,
+                Page::Help => 7,
             };
             self.page_dir = if rank(self.page) >= rank(self.anim_page) { 1.0 } else { -1.0 };
             self.anim_page = self.page;
             self.page_anim_start = now;
         }
-        let progress = (((now - self.page_anim_start) / 0.16) as f32).clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - progress).powi(3);
+        let progress = (((now - self.page_anim_start) / 0.30) as f32).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - progress).powi(4);
         if progress < 1.0 {
             ctx.request_repaint();
         }
@@ -783,7 +793,7 @@ impl eframe::App for NebulaApp {
             .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(30.0, 24.0)))
             .show(ctx, |ui| {
                 ui.set_opacity(eased);
-                let dx = self.page_dir * (1.0 - eased) * 36.0;
+                let dx = self.page_dir * (1.0 - eased) * 48.0;
                 // Card grids size themselves from the width, so a scrollbar that
                 // comes and goes would resize them every frame.
                 let bar = if matches!(self.page, Page::Home | Page::Mods) {
@@ -807,9 +817,16 @@ impl eframe::App for NebulaApp {
                             Page::Instance => self.instance_ui(ui, ctx),
                             Page::Account => {
                                 ui::motion::page_begin(ui, "account");
-                                self.account_ui(ui, ctx);
+                                self.account_ui(ui);
                                 ui::motion::page_end(ui);
                             }
+                            Page::Skins => {
+                                ui::motion::page_begin(ui, "skins");
+                                self.skins_ui(ui, ctx);
+                                ui::motion::page_end(ui);
+                            }
+                            Page::Patch => self.patch_ui(ui),
+                            Page::Help => self.help_ui(ui, ctx),
                         })
                     });
             });

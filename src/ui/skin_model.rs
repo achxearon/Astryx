@@ -18,6 +18,11 @@ const CELL: f32 = 10.0;
 pub(super) const BG: Color32 = Color32::from_rgb(9, 9, 13);
 /// How much of the head turn the body follows.
 const BODY_FOLLOW: f32 = 0.2;
+/// How far the upper body leans forward at full crouch, in radians.
+const LEAN: f32 = 0.5;
+/// Seconds to go down into a crouch and to stand up again.
+const SNEAK_DOWN: f64 = 0.16;
+const SNEAK_UP: f64 = 0.2;
 const ATLAS: (f32, f32) = (64.0, 96.0);
 const CAPE_V: f32 = 64.0;
 /// How far the cape hangs away from the back, in radians.
@@ -38,14 +43,15 @@ struct Part {
 /// Which limb a part belongs to, for posing.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
-    Body,
+    Torso,
+    Leg,
     Head,
     ArmR,
     ArmL,
 }
 
 fn part(min: [f32; 3], max: [f32; 3], uv: (f32, f32), size: (f32, f32, f32), grow: f32) -> Part {
-    Part { min, max, uv, size, grow, cape: false, kind: Kind::Body }
+    Part { min, max, uv, size, grow, cape: false, kind: Kind::Torso }
 }
 
 fn rot_yaw(p: [f32; 3], o: [f32; 3], a: f32) -> [f32; 3] {
@@ -61,25 +67,35 @@ fn rot_pitch(p: [f32; 3], o: [f32; 3], a: f32) -> [f32; 3] {
     [p[0], o[1] + y * c - z * s, o[2] + y * s + z * c]
 }
 
-/// The player's idle pose: where the head looks and how the arms hang.
+/// The player's idle pose: where the head looks, how the arms hang and how far it crouches.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Pose {
     pub head_yaw: f32,
     pub head_pitch: f32,
     pub swing: f32,
+    /// 0 standing, 1 fully crouched.
+    pub crouch: f32,
 }
 
 impl Pose {
     fn apply(&self, kind: Kind, p: [f32; 3]) -> [f32; 3] {
+        // Crouching leans the upper body forward about the shoulders; the hips
+        // swing back, so the legs move back with them and the whole player settles
+        // a little lower.
+        let lean = LEAN * self.crouch;
+        let drop = 12.0 * (1.0 - lean.cos());
+        let back = 12.0 * lean.sin();
+        let neck = [0.0, 24.0, 0.0];
+        let lowered = |q: [f32; 3]| [q[0], q[1] - drop, q[2]];
         let p = match kind {
-            Kind::Head => {
-                let neck = [0.0, 24.0, 0.0];
-                rot_yaw(rot_pitch(p, neck, self.head_pitch), neck, self.head_yaw * (1.0 - BODY_FOLLOW))
-            }
-            Kind::ArmR => rot_pitch(p, [-5.0, 24.0, 0.0], self.swing),
-            Kind::ArmL => rot_pitch(p, [5.0, 24.0, 0.0], -self.swing),
-            Kind::Body => p,
+            Kind::Head => lowered(rot_yaw(rot_pitch(p, neck, self.head_pitch), neck, self.head_yaw * (1.0 - BODY_FOLLOW))),
+            Kind::ArmR => lowered(rot_pitch(rot_pitch(p, [-5.0, 24.0, 0.0], self.swing + 0.4 * self.crouch), neck, lean)),
+            Kind::ArmL => lowered(rot_pitch(rot_pitch(p, [5.0, 24.0, 0.0], -self.swing + 0.4 * self.crouch), neck, lean)),
+            Kind::Torso => lowered(rot_pitch(p, neck, lean)),
+            Kind::Leg => [p[0], p[1], p[2] - back],
         };
+        // Keep the player centered over its shadow.
+        let p = [p[0], p[1], p[2] + back / 2.0];
         rot_yaw(p, [0.0; 3], self.head_yaw * BODY_FOLLOW)
     }
 
@@ -131,6 +147,45 @@ impl Look {
     }
 }
 
+/// When the player crouches: now and then a quick tap (sometimes two) or a longer hold.
+#[derive(Clone, Default)]
+pub(super) struct Sneak {
+    start: f64,
+    end: f64,
+    next: f64,
+    seed: u32,
+    again: bool,
+}
+
+impl Sneak {
+    fn rand(&mut self) -> f32 {
+        self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((self.seed >> 8) & 0xFFFF) as f32 / 65535.0
+    }
+
+    /// Crouch amount (0 to 1) at time `now`.
+    pub(super) fn at(&mut self, now: f64) -> f32 {
+        if self.seed == 0 {
+            self.seed = 0x85EB_CA6B;
+            self.next = now + 3.0 + f64::from(self.rand()) * 3.0;
+        }
+        if now >= self.next {
+            let second = self.again;
+            let quick = second || self.rand() < 0.5;
+            let hold = if quick { 0.25 + f64::from(self.rand()) * 0.25 } else { 1.5 + f64::from(self.rand()) * 2.0 };
+            self.start = now;
+            self.end = now + SNEAK_DOWN + hold;
+            self.again = quick && !second && self.rand() < 0.4;
+            let gap = if self.again { 0.12 } else { 6.0 + f64::from(self.rand()) * 8.0 };
+            self.next = self.end + SNEAK_UP + gap;
+        }
+        let down = (now - self.start) / SNEAK_DOWN;
+        let up = (self.end + SNEAK_UP - now) / SNEAK_UP;
+        let t = down.min(up).clamp(0.0, 1.0) as f32;
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
 fn parts(slim: bool, cape: bool) -> Vec<Part> {
     let a = if slim { 3.0 } else { 4.0 };
     let arm = (a, 12.0, 4.0);
@@ -157,6 +212,9 @@ fn parts(slim: bool, cape: bool) -> Vec<Part> {
         part(rl0, rl1, (0.0, 32.0), leg, 0.25),
         part(ll0, ll1, (0.0, 48.0), leg, 0.25),
     ];
+    for i in [4, 5, 10, 11] {
+        out[i].kind = Kind::Leg;
+    }
     for i in [0, 6] {
         out[i].kind = Kind::Head;
     }
@@ -431,9 +489,9 @@ mod tests {
 
     #[test]
     fn head_turn_moves_only_the_head() {
-        let pose = Pose { head_yaw: 0.8, head_pitch: 0.2, swing: 0.0 };
+        let pose = Pose { head_yaw: 0.8, head_pitch: 0.2, ..Pose::default() };
         let leg = [1.0, 6.0, 0.0];
-        let moved = pose.apply(Kind::Body, leg);
+        let moved = pose.apply(Kind::Leg, leg);
         // The body follows the head only a little, and the feet stay on the floor.
         assert!(moved[1] == leg[1] && (moved[0] - leg[0]).abs() < 0.6);
         let nose = [0.0, 28.0, 4.0];
@@ -451,5 +509,37 @@ mod tests {
             seen.insert((yaw * 10.0) as i32);
         }
         assert!(seen.len() > 6, "the player looks at several spots");
+    }
+
+    #[test]
+    fn crouch_leans_forward_and_keeps_feet_on_the_floor() {
+        let pose = Pose { crouch: 1.0, ..Pose::default() };
+        let stand = Pose::default();
+        let head = [0.0, 28.0, 0.0];
+        let (a, b) = (pose.apply(Kind::Head, head), stand.apply(Kind::Head, head));
+        assert!(a[1] < b[1] - 1.0, "the head lowers");
+        let chest = [0.0, 12.0, 0.0];
+        let (a, b) = (pose.apply(Kind::Torso, chest), stand.apply(Kind::Torso, chest));
+        assert!(a[2] < b[2], "the lower torso swings back");
+        let foot = [0.0, 0.0, 0.0];
+        assert_eq!(pose.apply(Kind::Leg, foot)[1], 0.0);
+        let hip = pose.apply(Kind::Leg, [0.0, 12.0, 0.0]);
+        let waist = pose.apply(Kind::Torso, [0.0, 12.0, 0.0]);
+        assert!((hip[1] - waist[1]).abs() < 0.01 && (hip[2] - waist[2]).abs() < 0.01, "legs meet the torso");
+    }
+
+    #[test]
+    fn sneak_stays_in_range_and_happens() {
+        let mut sneak = Sneak::default();
+        let (mut max, mut crouched) = (0.0_f32, 0);
+        for i in 0..6000 {
+            let c = sneak.at(i as f64 * 0.033);
+            assert!((0.0..=1.0).contains(&c));
+            max = max.max(c);
+            if c > 0.99 {
+                crouched += 1;
+            }
+        }
+        assert!(max > 0.99 && crouched > 10, "the player crouches fully now and then");
     }
 }

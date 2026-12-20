@@ -111,14 +111,57 @@ fn buttons() -> Value {
 /// older than the game session is left over from an earlier run.
 fn server_of(dir: &Path, started: u64) -> Option<String> {
     let file = dir.join(SERVER_FILE);
-    let modified = std::fs::metadata(&file).ok()?.modified().ok()?;
-    let modified = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
-    if modified < started {
-        return None;
+    let fresh = std::fs::metadata(&file)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .map(|m| m.as_millis() as u64)
+        .is_some_and(|m| m >= started);
+    if !fresh {
+        // No mod file for this session: fall back to the game log.
+        return server_from_log(dir, started);
     }
     let text = std::fs::read_to_string(file).ok()?;
     let text = text.trim();
     (!text.is_empty() && text.len() <= 100).then(|| text.to_string())
+}
+
+/// Fallback without the mod: the client logs `Connecting to <host>, <port>`
+/// in `logs/latest.log`. The last such line wins; joining a singleplayer
+/// world afterwards clears it. Leaving a server cannot be seen in the log, so
+/// this stays until the game closes or a world is opened.
+fn server_from_log(dir: &Path, started: u64) -> Option<String> {
+    let path = dir.join("logs").join("latest.log");
+    let meta = std::fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+    if modified < started {
+        return None;
+    }
+    let mut f = std::fs::File::open(&path).ok()?;
+    let len = meta.len();
+    let from = len.saturating_sub(256 * 1024);
+    std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(from)).ok()?;
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut found = None;
+    for line in text.lines() {
+        if line.contains("Starting integrated minecraft server") {
+            found = None;
+        } else if let Some(rest) = line.split("]: Connecting to ").nth(1) {
+            let Some((host, port)) = rest.split_once(", ") else { continue };
+            let (host, port) = (host.trim(), port.trim());
+            if host.is_empty() || host.len() > 90 {
+                continue;
+            }
+            found = Some(if port == "25565" || port.is_empty() {
+                host.to_string()
+            } else {
+                format!("{host}:{port}")
+            });
+        }
+    }
+    found
 }
 
 fn playing(name: &str, version: &str, started: u64, server: Option<&str>) -> Value {

@@ -1,12 +1,20 @@
 use super::*;
 
-const COLLAPSED: f32 = 56.0;
-const EXPANDED: f32 = 204.0;
-const HEIGHT: f32 = 236.0;
-const BRAND_HEIGHT: f32 = 44.0;
-const MARGIN: f32 = 12.0;
+const WIDTH: f32 = 224.0;
+const ROW: f32 = 40.0;
+const PITCH: f32 = 44.0;
+const SIDE: f32 = 10.0;
+const ACCOUNT_H: f32 = 56.0;
 
-/// Small line icons for the collapsed island.
+/// The sidebar entry a page belongs to: the Home tabs all live under Home.
+pub(super) fn nav_of(page: Page) -> Page {
+    match page {
+        Page::Instance | Page::New | Page::Skins | Page::Patch => Page::Home,
+        other => other,
+    }
+}
+
+/// Small line icons for the sidebar rows.
 fn nav_icon(painter: &egui::Painter, page: Page, c: egui::Pos2, color: Color32) {
     let stroke = Stroke::new(1.6_f32, color);
     let at = |x: f32, y: f32| c + Vec2::new(x, y);
@@ -34,6 +42,10 @@ fn nav_icon(painter: &egui::Painter, page: Page, c: egui::Pos2, color: Color32) 
             line(at(-7.0, 2.0), at(7.0, 2.0));
             line(at(7.0, 2.0), at(7.0, 8.0));
         }
+        Page::Help => {
+            painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(16.0)), Rounding::ZERO, stroke);
+            painter.text(c, Align2::CENTER_CENTER, "?", FontId::proportional(12.0), color);
+        }
         _ => {
             for (y, knob) in [(-5.0, 3.0), (0.0, -4.0), (5.0, 1.0)] {
                 line(at(-8.0, y), at(8.0, y));
@@ -60,157 +72,115 @@ impl NebulaApp {
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_else(|| "?".to_string());
         let label = name.clone().unwrap_or_else(|| "Sign in".to_string());
+        let kind = match &self.session {
+            Some(s) if s.offline => "Offline account",
+            Some(_) => "Microsoft account",
+            None => "Not signed in",
+        };
+        let selected_page = nav_of(self.page);
+        let mut go = None;
 
-        // Brand sits in the top-left corner, outside the floating island.
-        egui::TopBottomPanel::top("brand")
-            .exact_height(BRAND_HEIGHT)
-            .show_separator_line(false)
-            .frame(egui::Frame::none())
-            .show(ctx, |ui| {
-                let bar = ui.max_rect();
-                let cy = bar.center().y + 4.0;
-                let icon = Rect::from_center_size(
-                    egui::pos2(bar.left() + MARGIN + 14.0, cy),
-                    Vec2::splat(32.0),
-                );
-                brand_icon(ui, icon);
-                ui.painter().text(
-                    egui::pos2(icon.right() + 6.0, cy),
-                    Align2::LEFT_CENTER,
-                    "Astryx",
-                    FontId::new(18.0, egui::FontFamily::Name("nebula_retro".into())),
-                    accent(),
-                );
-            });
-
-        // Reserve only the collapsed width, so expanding never reflows the page.
         egui::SidePanel::left("sidebar")
-            .exact_width(COLLAPSED + MARGIN)
+            .exact_width(WIDTH)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::none())
-            .show(ctx, |_| {});
-
-        let id = egui::Id::new("island");
-        let last: Option<Rect> = ctx.data(|d| d.get_temp(id));
-        let hovered = ctx.is_context_menu_open()
-            || ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| last.is_some_and(|r| r.contains(p)));
-        let t = ctx.animate_bool_with_time_and_easing(
-            id,
-            hovered,
-            0.22,
-            egui::emath::easing::cubic_out,
-        );
-        let width = egui::lerp(COLLAPSED..=EXPANDED, t);
-        let fade = |c: Color32| c.gamma_multiply(t);
-
-        let enter = motion::rise(ctx, "island");
-        egui::Area::new(id)
-            .anchor(Align2::LEFT_CENTER, Vec2::new(MARGIN - (1.0 - enter) * 28.0, 0.0))
+            .frame(egui::Frame::none().fill(PANEL))
             .show(ctx, |ui| {
-                ui.set_opacity(enter);
-                let (island, _) =
-                    ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
-                ui.ctx().data_mut(|d| d.insert_temp(id, island));
-                ui.set_clip_rect(island.expand(30.0));
-                ui.painter().add(
-                    egui::epaint::Shadow {
-                        offset: Vec2::new(0.0, 8.0),
-                        blur: 24.0,
-                        spread: 0.0,
-                        color: Color32::from_black_alpha(120),
-                    }
-                    .as_shape(island, Rounding::ZERO),
-                );
-                ui.painter().rect_filled(island, Rounding::ZERO, PANEL);
-                ui.painter()
-                    .rect_stroke(island, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
-                ui.set_clip_rect(island);
+                let panel = ui.max_rect();
+                let id = egui::Id::new("sidebar");
+                ui.painter().vline(panel.right() - 0.5, panel.y_range(), Stroke::new(1.0_f32, BORDER));
 
-                let row = |top: f32, height: f32| {
+                // Brand.
+                let icon = Rect::from_center_size(egui::pos2(panel.left() + 32.0, panel.top() + 34.0), Vec2::splat(28.0));
+                brand_icon(ui, icon);
+                ui.painter().text(
+                    egui::pos2(icon.right() + 10.0, icon.center().y + 1.0),
+                    Align2::LEFT_CENTER,
+                    "Astryx",
+                    FontId::new(16.0, egui::FontFamily::Name("nebula_retro".into())),
+                    accent(),
+                );
+                ui.painter().text(
+                    egui::pos2(panel.left() + 20.0, panel.top() + 86.0),
+                    Align2::LEFT_CENTER,
+                    "LAUNCHER",
+                    FontId::monospace(10.5),
+                    MUTED,
+                );
+
+                // Rows: Home, Browse and Accounts on top; Settings and Help above the account.
+                let first = panel.top() + 104.0;
+                let account_top = panel.bottom() - 12.0 - ACCOUNT_H;
+                let divider_y = account_top - 8.0;
+                let help_top = divider_y - 8.0 - ROW;
+                let settings_top = help_top - PITCH;
+                let rows = [
+                    (Page::Home, "Home", first),
+                    (Page::Mods, "Browse", first + PITCH),
+                    (Page::Account, "Accounts", first + 2.0 * PITCH),
+                    (Page::Settings, "Settings", settings_top),
+                    (Page::Help, "Help", help_top),
+                ];
+                let rect_of = |top: f32| {
                     Rect::from_min_size(
-                        egui::pos2(island.left() + 6.0, island.top() + top),
-                        Vec2::new(width - 12.0, height),
+                        egui::pos2(panel.left() + SIDE, top),
+                        Vec2::new(WIDTH - 2.0 * SIDE, ROW),
                     )
                 };
-                let icon_x = island.left() + COLLAPSED / 2.0;
-                let text_x = island.left() + COLLAPSED;
-
-                let items = [
-                    (Page::Home, "Home"),
-                    (Page::Mods, "Browse mods"),
-                    (Page::Account, "Accounts"),
-                    (Page::Settings, "Settings"),
-                ];
-                let rows: Vec<Rect> = (0..items.len())
-                    .map(|i| row(10.0 + i as f32 * 40.0, 36.0))
-                    .collect();
-                let responses: Vec<egui::Response> = items
+                let responses: Vec<egui::Response> = rows
                     .iter()
-                    .zip(&rows)
-                    .map(|((_, text), rect)| {
-                        ui.interact(*rect, id.with(*text), Sense::click())
+                    .map(|(_, text, top)| {
+                        ui.interact(rect_of(*top), id.with(*text), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                     })
                     .collect();
-                let selected_idx = items.iter().position(|(target, _)| {
-                    self.page == *target || (*target == Page::Home && self.page == Page::Instance)
-                });
+                let selected_idx = rows.iter().position(|(page, _, _)| *page == selected_page);
                 let hover_idx = responses.iter().position(|r| r.hovered());
+                let span = |i: usize| (rows[i].2, rows[i].2 + ROW);
+                let x_range = rect_of(0.0).x_range();
 
                 // One hover pill and one selection pill glide between rows.
-                let span = |i: usize| (10.0 + i as f32 * 40.0, 10.0 + i as f32 * 40.0 + 36.0);
-                let x_range = rows[0].x_range();
-                let span_rect = |a: f32, b: f32| {
-                    Rect::from_x_y_ranges(x_range, island.top() + a..=island.top() + b)
-                };
                 if let Some((a, b, alpha)) = motion::glide(ctx, id.with("hover-pill"), hover_idx.map(span)) {
-                    ui.painter().rect_filled(
-                        span_rect(a, b),
-                        Rounding::same(motion::INDICATOR_RADIUS),
-                        CARD.gamma_multiply(alpha),
-                    );
+                    let rect = Rect::from_x_y_ranges(x_range, a..=b);
+                    ui.painter().rect_filled(rect, Rounding::ZERO, CARD.gamma_multiply(alpha));
                 }
                 if let Some((a, b, alpha)) = motion::glide(ctx, id.with("sel-pill"), selected_idx.map(span)) {
-                    let rect = span_rect(a, b);
-                    ui.painter().rect_filled(
-                        rect,
-                        Rounding::same(motion::INDICATOR_RADIUS),
-                        CARD_HI.gamma_multiply(alpha),
-                    );
-                    let bar = Rect::from_min_size(rect.left_top(), Vec2::new(2.0, rect.height()));
-                    ui.painter()
-                        .rect_filled(bar, Rounding::ZERO, accent().gamma_multiply(alpha));
+                    let rect = Rect::from_x_y_ranges(x_range, a..=b);
+                    let tint = accent();
+                    let fill = Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), (30.0 * alpha) as u8);
+                    ui.painter().rect_filled(rect, Rounding::ZERO, fill);
+                    ui.painter().rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, accent_dim().gamma_multiply(alpha)));
                 }
 
-                for (i, (target, text)) in items.into_iter().enumerate() {
-                    let rect = rows[i];
-                    let sel_t = ctx.animate_bool_with_time(id.with(("sel", text)), selected_idx == Some(i), 0.16);
-                    let hov_t = ctx.animate_bool_with_time(id.with(("hov", text)), responses[i].hovered(), 0.12);
+                for (i, (target, text, top)) in rows.iter().enumerate() {
+                    let rect = rect_of(*top);
+                    let sel_t = ctx.animate_bool_with_time(id.with(("sel", *text)), selected_idx == Some(i), 0.16);
+                    let hov_t = ctx.animate_bool_with_time(id.with(("hov", *text)), responses[i].hovered(), 0.12);
                     let color = lerp_color(MUTED, TEXT, sel_t.max(hov_t * 0.6));
-                    nav_icon(ui.painter(), target, egui::pos2(icon_x, rect.center().y), color);
+                    nav_icon(ui.painter(), *target, egui::pos2(rect.left() + 22.0, rect.center().y), color);
                     ui.painter().text(
-                        egui::pos2(text_x, rect.center().y),
+                        egui::pos2(rect.left() + 46.0, rect.center().y),
                         Align2::LEFT_CENTER,
-                        text,
-                        FontId::proportional(14.0),
-                        fade(color),
+                        *text,
+                        FontId::proportional(14.5),
+                        color,
                     );
                     if responses[i].clicked() {
-                        self.page = target;
+                        go = Some(*target);
                     }
                 }
 
-                let divider = island.top() + 176.0;
                 ui.painter().hline(
-                    island.x_range().shrink(10.0),
-                    divider,
+                    panel.x_range().shrink(14.0),
+                    divider_y,
                     Stroke::new(1.0_f32, BORDER),
                 );
 
-                let rect = row(184.0, 44.0);
+                // Account row.
+                let rect = Rect::from_min_size(
+                    egui::pos2(panel.left() + SIDE, account_top),
+                    Vec2::new(WIDTH - 2.0 * SIDE, ACCOUNT_H),
+                );
                 let account = ui
                     .interact(rect, id.with("account"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -218,22 +188,41 @@ impl NebulaApp {
                 if acc_t > 0.0 {
                     ui.painter().rect_filled(rect, Rounding::ZERO, CARD.gamma_multiply(acc_t));
                 }
-                paint_head(
-                    ui,
-                    &head,
-                    Rect::from_center_size(egui::pos2(icon_x, rect.center().y), Vec2::splat(28.0)),
-                    &initial,
+                let avatar = Rect::from_center_size(
+                    egui::pos2(rect.left() + 8.0 + 16.0, rect.center().y),
+                    Vec2::splat(32.0),
                 );
-                ui.painter().text(
-                    egui::pos2(text_x, rect.center().y),
+                paint_head(ui, &head, avatar, &initial);
+                let text_x = avatar.right() + 10.0;
+                let clip = Rect::from_min_max(
+                    egui::pos2(text_x, rect.top()),
+                    egui::pos2(rect.right() - 28.0, rect.bottom()),
+                );
+                let painter = ui.painter().with_clip_rect(clip);
+                painter.text(
+                    egui::pos2(text_x, rect.center().y - 8.0),
                     Align2::LEFT_CENTER,
                     &label,
                     FontId::proportional(14.0),
-                    fade(MUTED),
+                    TEXT,
                 );
+                painter.text(
+                    egui::pos2(text_x, rect.center().y + 9.0),
+                    Align2::LEFT_CENTER,
+                    kind,
+                    FontId::proportional(11.5),
+                    MUTED,
+                );
+                let c = egui::pos2(rect.right() - 16.0, rect.center().y);
+                let stroke = Stroke::new(1.4_f32, MUTED);
+                ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], stroke);
+                ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], stroke);
                 if account.clicked() {
-                    self.page = Page::Account;
+                    go = Some(Page::Account);
                 }
             });
+        if let Some(page) = go {
+            self.page = page;
+        }
     }
 }

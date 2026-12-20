@@ -227,6 +227,13 @@ pub(crate) fn hover_t(ctx: &egui::Context, id: egui::Id, hovered: bool) -> f32 {
     ctx.animate_bool_with_time_and_easing(id.with("lift"), hovered, 0.14, egui::emath::easing::cubic_out)
 }
 
+/// Eased 0..1 that overshoots to about 1.1 on the way, for things that pop in.
+pub(crate) fn back_out(t: f32) -> f32 {
+    const C1: f32 = 1.70158;
+    let t = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + (C1 + 1.0) * t * t * t + C1 * t * t
+}
+
 /// Height in points a card rises while hovered.
 pub(crate) const LIFT: f32 = 3.0;
 

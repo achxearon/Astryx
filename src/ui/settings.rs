@@ -140,11 +140,6 @@ impl NebulaApp {
         ui.add_enabled_ui(self.config.discord_presence, |ui| {
             setting_toggle(
                 ui,
-                "Keep Discord activity after the launcher closes",
-                &mut self.config.keep_presence,
-            );
-            setting_toggle(
-                ui,
                 "Show server address in Discord activity",
                 &mut self.config.show_server,
             );

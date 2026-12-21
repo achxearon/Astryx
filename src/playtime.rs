@@ -1,6 +1,6 @@
 //! Time played per instance, stored in `<instance>/nebula-playtime.json`.
-//! A tracker thread times each game started by the launcher; when the launcher
-//! closes first, a detached helper (see `presence.rs`) finishes the session.
+//! A tracker thread times each game started by the launcher. If the launcher
+//! closes first, the session is finished from the game log on a later start.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "nebula-playtime.json";
+/// The open session, as "pid start".
+const SESSION_FILE: &str = "nebula-session.txt";
 /// Sessions shorter than this (a crash on startup) are not counted.
 const MIN_SESSION_SECS: u64 = 10;
 const POLL: Duration = Duration::from_secs(2);
@@ -46,6 +48,72 @@ pub fn load(dir: &Path) -> Playtime {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
+}
+
+/// Finishes a session left open because the launcher closed before the game.
+/// The last write to `logs/latest.log` is taken as the end of the game.
+pub fn recover(dir: &Path) {
+    if RUNNING.lock().is_ok_and(|r| r.iter().any(|s| s.dir == dir)) {
+        return;
+    }
+    let file = dir.join(SESSION_FILE);
+    let Ok(text) = fs::read_to_string(&file) else { return };
+    let mut parts = text.split_whitespace();
+    let pid = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let started = parts.next().and_then(|p| p.parse::<u64>().ok());
+    if pid.is_some_and(process_alive) {
+        return;
+    }
+    if fs::remove_file(&file).is_err() {
+        return;
+    }
+    let ended = fs::metadata(dir.join("logs").join("latest.log"))
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .map(|m| m.as_millis() as u64);
+    if let (Some(started), Some(ended)) = (started, ended) {
+        record(dir, started, ended);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn process_alive(pid: u32) -> bool {
+    // A zombie has exited but is not reaped yet.
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_TIMEOUT: u32 = 0x0000_0102;
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let alive = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+        CloseHandle(handle);
+        alive
+    }
 }
 
 /// Adds one finished session. Returns false when it was too short to count.
@@ -94,10 +162,12 @@ pub fn track(dir: PathBuf, child: Arc<Mutex<Option<Child>>>, repaint: impl Fn() 
     if let Ok(mut running) = RUNNING.lock() {
         running.push(Session { pid, dir: dir.clone(), started_ms, child: child.clone() });
     }
+    let _ = fs::write(dir.join(SESSION_FILE), format!("{pid} {started_ms}"));
     std::thread::spawn(move || {
         while is_alive(&child) {
             std::thread::sleep(POLL);
         }
+        let _ = fs::remove_file(dir.join(SESSION_FILE));
         if let Ok(mut running) = RUNNING.lock() {
             running.retain(|s| s.pid != pid);
         }

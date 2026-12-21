@@ -17,6 +17,8 @@ const TICK: Duration = Duration::from_secs(3);
 /// The helper re-sends its activity this often, so it survives a Discord restart.
 const REFRESH: Duration = Duration::from_secs(15);
 const SERVER_FILE: &str = "astryx-server.txt";
+/// Written by the AstryxClient mod while it shows the game activity itself.
+const MOD_FILE: &str = "astryx-presence.txt";
 const WATCH_FLAG: &str = "--presence-watch";
 
 #[cfg(unix)]
@@ -106,6 +108,15 @@ fn buttons() -> Value {
     json!([{ "label": "Website", "url": SITE_URL }])
 }
 
+/// True when the mod wrote its marker during this session.
+fn mod_presence(dir: &Path, started: u64) -> bool {
+    std::fs::metadata(dir.join(MOD_FILE))
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .is_some_and(|m| m.as_millis() as u64 >= started)
+}
+
 /// Server written by the AstryxClient mod to `astryx-server.txt` in the
 /// instance folder. Empty or missing means singleplayer or the menu; a file
 /// older than the game session is left over from an earlier run.
@@ -190,6 +201,7 @@ fn activity(state: &mut State) -> Value {
     }
     let assets = assets();
     match (state.games.last(), &state.viewing) {
+        (Some(g), _) if mod_presence(&g.dir, g.started) => Value::Null,
         (Some(g), _) => {
             let server = if state.show_server { server_of(&g.dir, g.started) } else { None };
             playing(&g.name, &g.version, g.started, server.as_deref())
@@ -339,7 +351,7 @@ fn helper_running() -> bool {
 
 fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>, discord: bool, server_dir: Option<&Path>) {
     if discord {
-        watch_activity(game, started, version, name, server_dir);
+        watch_activity(game, started, version, name, dir.or(server_dir), server_dir);
     } else {
         while process_alive(game) {
             std::thread::sleep(TICK);
@@ -350,7 +362,7 @@ fn watch(game: u32, started: u64, version: &str, name: &str, dir: Option<&Path>,
     }
 }
 
-fn watch_activity(game: u32, started: u64, version: &str, name: &str, server_dir: Option<&Path>) {
+fn watch_activity(game: u32, started: u64, version: &str, name: &str, game_dir: Option<&Path>, server_dir: Option<&Path>) {
     let me = std::process::id();
     if let Some(f) = helper_file() {
         let _ = std::fs::write(f, me.to_string());
@@ -365,7 +377,11 @@ fn watch_activity(game: u32, started: u64, version: &str, name: &str, server_dir
             pipe = connect();
             sent_at = None;
         }
-        let now = playing(name, version, started, server_dir.and_then(|d| server_of(d, started)).as_deref());
+        let now = if game_dir.is_some_and(|d| mod_presence(d, started)) {
+            Value::Null
+        } else {
+            playing(name, version, started, server_dir.and_then(|d| server_of(d, started)).as_deref())
+        };
         if now != wanted {
             wanted = now;
             sent_at = None;

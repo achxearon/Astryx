@@ -35,12 +35,26 @@ pub fn parse_major(output: &str) -> Option<u32> {
     }
 }
 
+/// Keeps Windows from opening a console window for a child process.
+pub(crate) fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 pub fn major_of(java: &Path) -> Option<u32> {
-    let out = Command::new(java).arg("-version").output().ok()?;
+    let out = quiet(&mut Command::new(java)).arg("-version").output().ok()?;
     let text = String::from_utf8_lossy(&out.stderr).to_string()
         + &String::from_utf8_lossy(&out.stdout);
     parse_major(&text)
 }
+
+/// File name of the Java launcher on this system.
+const JAVA_BIN: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
 fn managed_root() -> Result<PathBuf> {
     Ok(launch::data_dir()?.join("java"))
@@ -48,14 +62,14 @@ fn managed_root() -> Result<PathBuf> {
 
 fn managed_java(major: u32) -> Option<PathBuf> {
     let dir = managed_root().ok()?.join(major.to_string());
-    let candidate = dir.join("bin").join("java");
+    let candidate = dir.join("bin").join(JAVA_BIN);
     candidate.is_file().then_some(candidate)
 }
 
 fn candidates() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     if let Some(home) = std::env::var_os("JAVA_HOME") {
-        out.push(PathBuf::from(home).join("bin/java"));
+        out.push(PathBuf::from(home).join("bin").join(JAVA_BIN));
     }
     let mut roots: Vec<PathBuf> = vec![PathBuf::from("/usr/lib/jvm"), PathBuf::from("/usr/lib64/jvm")];
     if let Some(home) = std::env::var_os("HOME") {
@@ -66,7 +80,7 @@ fn candidates() -> Vec<PathBuf> {
     for root in roots {
         if let Ok(entries) = fs::read_dir(root) {
             for e in entries.flatten() {
-                out.push(e.path().join("bin/java"));
+                out.push(e.path().join("bin").join(JAVA_BIN));
             }
         }
     }
@@ -101,11 +115,16 @@ fn find_installed(required: u32) -> Option<PathBuf> {
 fn download_jre(major: u32, progress: &Mutex<String>) -> Result<PathBuf> {
     let root = managed_root()?;
     fs::create_dir_all(&root).context("failed to create java dir")?;
+    let os = if cfg!(windows) { "windows" } else { "linux" };
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x64" };
     let url = format!(
-        "https://api.adoptium.net/v3/binary/latest/{major}/ga/linux/x64/jre/hotspot/normal/eclipse"
+        "https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/jre/hotspot/normal/eclipse"
     );
     set_progress(progress, format!("Downloading Java {major}..."));
-    let archive = root.join(format!("jre-{major}.tar.gz"));
+    let archive = root.join(format!(
+        "jre-{major}.{}",
+        if cfg!(windows) { "zip" } else { "tar.gz" }
+    ));
     let _ = fs::remove_file(&archive);
     launch::download_verified(&url, &archive, None, None)
         .with_context(|| format!("failed to download Java {major}"))?;
@@ -114,8 +133,8 @@ fn download_jre(major: u32, progress: &Mutex<String>) -> Result<PathBuf> {
     let tmp = root.join(format!("{major}.tmp"));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp)?;
-    let status = Command::new("tar")
-        .arg("-xzf")
+    let status = quiet(&mut Command::new("tar"))
+        .arg("-xf")
         .arg(&archive)
         .arg("-C")
         .arg(&tmp)

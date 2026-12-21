@@ -348,6 +348,7 @@ fn run_processors(
     vars: &HashMap<String, String>,
     libraries: &Path,
     workdir: &Path,
+    java: &str,
 ) -> Result<()> {
     let Some(processors) = profile.get("processors").and_then(Value::as_array) else {
         return Ok(());
@@ -382,7 +383,7 @@ fn run_processors(
             .iter()
             .map(|p| p.to_string_lossy().to_string())
             .collect::<Vec<_>>()
-            .join(":");
+            .join(crate::launch::CP_SEP);
 
         let mut args = Vec::new();
         if let Some(list) = processor.get("args").and_then(Value::as_array) {
@@ -391,7 +392,7 @@ fn run_processors(
             }
         }
 
-        let output = Command::new("java")
+        let output = crate::java::quiet(&mut Command::new(java))
             .arg("-cp")
             .arg(&classpath)
             .arg(&entry)
@@ -523,7 +524,13 @@ fn installer_profile(
     }
 
     set_progress(progress, format!("Running {} installer steps...", loader.label()));
-    run_processors(&profile, &vars, &libraries, &dir)?;
+    // The same Java the game gets, so no system install is needed.
+    let java = crate::java::resolve(
+        "",
+        base.java_version.as_ref().map(|j| j.major_version),
+        progress,
+    )?;
+    run_processors(&profile, &vars, &libraries, &dir, &java)?;
 
     let mut libs: Vec<Value> = version_json
         .get("libraries")

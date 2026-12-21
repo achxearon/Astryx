@@ -430,6 +430,16 @@ fn is_modpack_file(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn pick_modpack_file() -> Option<String> {
+    rfd::FileDialog::new()
+        .set_title("Import modpack")
+        .add_filter("Modpacks", &["mrpack", "zip"])
+        .pick_file()
+        .map(|path| path.to_string_lossy().to_string())
+}
+
+#[cfg(not(windows))]
 fn pick_modpack_file() -> Option<String> {
     if let Ok(output) = Command::new("zenity")
         .args([

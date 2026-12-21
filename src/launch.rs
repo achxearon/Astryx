@@ -403,6 +403,9 @@ fn feature_enabled(_name: &str) -> bool {
     false
 }
 
+/// Separator between classpath entries.
+pub(crate) const CP_SEP: &str = if cfg!(windows) { ";" } else { ":" };
+
 pub fn rules_allow(rules: &[Rule]) -> bool {
     if rules.is_empty() {
         return true;
@@ -413,7 +416,9 @@ pub fn rules_allow(rules: &[Rule]) -> bool {
             None => true,
             Some(os) => {
                 let name_ok = match os.name.as_deref() {
-                    Some("linux") => true,
+                    Some("linux") => cfg!(target_os = "linux"),
+                    Some("windows") => cfg!(windows),
+                    Some("osx") => cfg!(target_os = "macos"),
                     Some(_) => false,
                     None => true,
                 };
@@ -599,7 +604,7 @@ pub fn install_into(
         .iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect::<Vec<_>>()
-        .join(":");
+        .join(CP_SEP);
 
     Ok(LaunchPlan {
         version_id: meta.id.clone(),
@@ -695,7 +700,7 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
 
     let mut vars = HashMap::new();
     vars.insert("classpath".to_string(), plan.classpath.clone());
-    vars.insert("classpath_separator".to_string(), ":".to_string());
+    vars.insert("classpath_separator".to_string(), CP_SEP.to_string());
     vars.insert(
         "library_directory".to_string(),
         plan.libraries_dir.to_string_lossy().to_string(),
@@ -745,6 +750,7 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
         .any(|a| a.starts_with("-Djava.library.path"));
 
     let mut cmd = Command::new(&plan.java);
+    crate::java::quiet(&mut cmd);
     cmd.arg("-Xms512M")
         .arg(format!("-Xmx{}M", plan.memory_mb.clamp(512, 16384)))
         .arg("-XX:+UseG1GC")

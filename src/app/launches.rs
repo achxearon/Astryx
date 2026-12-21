@@ -54,6 +54,7 @@ impl NebulaApp {
         let cancel = self.active_launches[launch_idx].cancel.clone();
         let child_slot = self.active_launches[launch_idx].child.clone();
         thread::spawn(move || {
+            modrinth::watch_cancel(cancel.clone());
             let _ = (|| -> Result<()> {
                 if cancel.load(Ordering::Relaxed) {
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Cancelled.".to_string()))));
@@ -209,6 +210,7 @@ impl NebulaApp {
         let cancel = self.active_launches[launch_idx].cancel.clone();
         let child_slot = self.active_launches[launch_idx].child.clone();
         thread::spawn(move || {
+            modrinth::watch_cancel(cancel.clone());
             let _ = (|| -> Result<()> {
                 if cancel.load(Ordering::Relaxed) {
                     let _ = tx.send((launch_id, LaunchEvent::Done(Ok("Cancelled.".to_string()))));
@@ -296,6 +298,7 @@ impl NebulaApp {
     pub(crate) fn cancel_launch(&mut self, id: u64) {
         if let Some(launch) = self.active_launches.iter_mut().find(|l| l.id == id && !l.done) {
             launch.cancelled = true;
+            launch.done = true;
             launch.cancel.store(true, Ordering::Relaxed);
             if let Ok(mut guard) = launch.child.lock() {
                 if let Some(mut child) = guard.take() {

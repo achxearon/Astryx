@@ -112,6 +112,51 @@ fn find_installed(required: u32) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
+fn untar_stripped(archive: &Path, dest: &Path) -> Result<()> {
+    let status = Command::new("tar")
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dest)
+        .arg("--strip-components=1")
+        .status()
+        .context("failed to run tar")?;
+    if !status.success() {
+        bail!("tar exited with {status}");
+    }
+    Ok(())
+}
+
+/// Extracts a zip into `dest`, dropping the top-level folder.
+fn unzip_stripped(archive: &Path, dest: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
+    for i in 0..zip.len() {
+        if crate::modrinth::cancel_requested() {
+            bail!("install cancelled");
+        }
+        if crate::modrinth::cancel_requested() {
+            bail!("install cancelled");
+        }
+        let mut entry = zip.by_index(i)?;
+        // `enclosed_name` rejects paths that would escape `dest`.
+        let Some(name) = entry.enclosed_name() else { continue };
+        let rel: PathBuf = name.components().skip(1).collect();
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let out = dest.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out)?;
+        } else {
+            if let Some(parent) = out.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            std::io::copy(&mut entry, &mut fs::File::create(&out)?)?;
+        }
+    }
+    Ok(())
+}
+
 fn download_jre(major: u32, progress: &Mutex<String>) -> Result<PathBuf> {
     let root = managed_root()?;
     fs::create_dir_all(&root).context("failed to create java dir")?;
@@ -133,18 +178,17 @@ fn download_jre(major: u32, progress: &Mutex<String>) -> Result<PathBuf> {
     let tmp = root.join(format!("{major}.tmp"));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp)?;
-    let status = quiet(&mut Command::new("tar"))
-        .arg("-xf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&tmp)
-        .arg("--strip-components=1")
-        .status()
-        .context("failed to run tar")?;
+    // Windows downloads are zips, unpacked here because `tar` may be missing (Wine).
+    // Linux keeps `tar`, which preserves permissions and links.
+    let unpacked = if cfg!(windows) {
+        unzip_stripped(&archive, &tmp)
+    } else {
+        untar_stripped(&archive, &tmp)
+    };
     let _ = fs::remove_file(&archive);
-    if !status.success() {
+    if let Err(e) = unpacked {
         let _ = fs::remove_dir_all(&tmp);
-        bail!("failed to unpack Java {major}");
+        return Err(e).with_context(|| format!("failed to unpack Java {major}"));
     }
     let dest = root.join(major.to_string());
     let _ = fs::remove_dir_all(&dest);
@@ -175,6 +219,21 @@ mod tests {
         assert_eq!(parse_major("java version \"1.8.0_392\""), Some(8));
         assert_eq!(parse_major("openjdk version \"25\" 2025"), Some(25));
         assert_eq!(parse_major("nothing"), None);
+    }
+
+    #[test]
+    fn unzip_drops_top_folder() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("astryx-unzip-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("jre.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        zip.start_file("jdk-25/bin/java.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.finish().unwrap();
+        unzip_stripped(&archive, &dir.join("out")).unwrap();
+        assert_eq!(fs::read(dir.join("out/bin/java.exe")).unwrap(), b"x");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

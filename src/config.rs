@@ -97,9 +97,6 @@ pub struct Config {
     pub show_cover_art: bool,
     #[serde(default = "default_true")]
     pub discord_presence: bool,
-    /// Keep the Discord activity while a game runs after the launcher closes.
-    #[serde(default = "default_true")]
-    pub keep_presence: bool,
     /// Show the multiplayer server address in the Discord activity.
     #[serde(default = "default_true")]
     pub show_server: bool,
@@ -129,7 +126,6 @@ impl Default for Config {
             show_background: true,
             show_cover_art: true,
             discord_presence: true,
-            keep_presence: true,
             show_server: true,
             show_intro: true,
             launch_animation: true,

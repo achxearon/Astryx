@@ -94,6 +94,7 @@ pub fn save(dir: &Path, meta: &InstanceMeta) -> Result<()> {
 }
 
 pub fn summary(dir_name: &str, dir: &Path) -> InstanceSummary {
+    crate::playtime::recover(dir);
     let playtime_secs = crate::playtime::load(dir).total_secs;
     match load(dir) {
         Some(meta) => InstanceSummary {

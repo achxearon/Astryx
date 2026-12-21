@@ -117,6 +117,12 @@ impl NebulaApp {
                         {
                             let launch = &mut self.active_launches[pos];
                             launch.done = true;
+                            // A cancelled step ends in an error; that is not a failure.
+                            let res = if launch.cancelled && res.is_err() {
+                                Ok("Cancelled.".to_string())
+                            } else {
+                                res
+                            };
                             match res {
                                 Ok(msg) => {
                                     launch.status = msg.clone();

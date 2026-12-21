@@ -139,8 +139,9 @@ pub fn stop(child: Arc<Mutex<Option<Child>>>) {
         }
         #[cfg(not(unix))]
         {
-            let _ = pid;
-            kill(&child);
+            // Without /F this closes the game window, so the world is saved.
+            let mut cmd = std::process::Command::new("taskkill");
+            let _ = crate::java::quiet(&mut cmd).arg("/PID").arg(pid.to_string()).status();
         }
         for _ in 0..16 {
             std::thread::sleep(Duration::from_millis(500));

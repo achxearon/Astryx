@@ -1,5 +1,5 @@
 //! The Play tab: a banner for the selected installation, every installation as a
-//! card to pick from, and the bar with the installation selector and the Play button.
+//! card to pick from, and the bar with the ready status and the Play button.
 
 use super::*;
 
@@ -354,7 +354,7 @@ impl NebulaApp {
     pub(crate) fn play_bar(&mut self, ctx: &egui::Context) {
         let selected = self.selected_instance(ctx);
         let busy = self.is_any_launch_active();
-        let (mut play, mut pick, mut go_new) = (None, None, false);
+        let (mut play, mut go_new) = (None, false);
         egui::TopBottomPanel::bottom("playbar")
             .exact_height(PLAY_BAR_H)
             .show_separator_line(false)
@@ -365,61 +365,6 @@ impl NebulaApp {
                 ui.painter().hline(bar.x_range(), bar.top() + 0.5, Stroke::new(1.0_f32, BORDER));
                 let pad = 28.0;
                 let cy = bar.center().y;
-
-                // Installation selector.
-                let sel = Rect::from_min_size(egui::pos2(bar.left() + pad, cy - 25.0), Vec2::new(290.0, 50.0));
-                let response = ui
-                    .interact(sel, id.with("selector"), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let popup_id = id.with("popup");
-                if response.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(popup_id));
-                }
-                let open = ui.memory(|m| m.is_popup_open(popup_id));
-                let hover = ctx.animate_bool_with_time(id.with("sel-hover"), response.hovered() || open, 0.12);
-                ui.painter().rect_filled(sel, Rounding::ZERO, lerp_color(CARD, CARD_HI, hover));
-                let open_t = ctx.animate_bool_with_time_and_easing(id.with("chevron"), open, 0.2, egui::emath::easing::cubic_out);
-                ui.painter().rect_stroke(sel, Rounding::ZERO, Stroke::new(1.0_f32, lerp_color(BORDER_HI, accent_dim(), open_t.max(hover * 0.5))));
-                brand_icon(ui, Rect::from_center_size(egui::pos2(sel.left() + 28.0, cy), Vec2::splat(28.0)));
-                let clip = ui.painter().with_clip_rect(Rect::from_min_max(egui::pos2(sel.left() + 52.0, sel.top()), egui::pos2(sel.right() - 34.0, sel.bottom())));
-                match &selected {
-                    Some(inst) => {
-                        clip.text(egui::pos2(sel.left() + 52.0, cy - 8.0), Align2::LEFT_CENTER, &inst.name, FontId::proportional(14.5), TEXT);
-                        clip.text(
-                            egui::pos2(sel.left() + 52.0, cy + 9.0),
-                            Align2::LEFT_CENTER,
-                            format!("{} {}", loader_label(inst), inst.mc_version),
-                            FontId::proportional(11.5),
-                            MUTED,
-                        );
-                    }
-                    None => {
-                        clip.text(egui::pos2(sel.left() + 52.0, cy), Align2::LEFT_CENTER, "No installation", FontId::proportional(14.5), MUTED);
-                    }
-                }
-                // The chevron turns over while the list is open.
-                let c = egui::pos2(sel.right() - 18.0, cy);
-                let stroke = Stroke::new(1.4_f32, lerp_color(MUTED, TEXT, open_t.max(hover * 0.6)));
-                let k = 1.0 - 2.0 * open_t;
-                ui.painter().line_segment([c + Vec2::new(-4.0, 2.0 * k), c + Vec2::new(0.0, -2.0 * k)], stroke);
-                ui.painter().line_segment([c + Vec2::new(0.0, -2.0 * k), c + Vec2::new(4.0, 2.0 * k)], stroke);
-                egui::popup_above_or_below_widget(
-                    ui,
-                    popup_id,
-                    &response,
-                    egui::AboveOrBelow::Above,
-                    egui::PopupCloseBehavior::CloseOnClick,
-                    |ui| {
-                        ui.set_min_width(sel.width() - 16.0);
-                        for inst in &self.instances {
-                            let is_sel = selected.as_ref().is_some_and(|s| s.dir == inst.dir);
-                            let label = format!("{}   ·   {} {}", inst.name, loader_label(inst), inst.mc_version);
-                            if ui.selectable_label(is_sel, label).clicked() {
-                                pick = Some(inst.dir.clone());
-                            }
-                        }
-                    },
-                );
 
                 // Status in the middle.
                 let (status, color) = match &selected {
@@ -491,9 +436,6 @@ impl NebulaApp {
                     }
                 }
             });
-        if let Some(dir) = pick {
-            ctx.data_mut(|d| d.insert_temp(selected_id(), dir));
-        }
         if let Some(dir) = play {
             self.start_instance(dir, ctx.clone());
         }

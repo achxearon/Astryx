@@ -210,6 +210,11 @@ fn latest_file(
         .with_context(|| format!("no CurseForge file for {game_version} / {loader}"))
 }
 
+fn file_by_id(client: &reqwest::blocking::Client, mod_id: u64, file_id: &str) -> Result<CfFile> {
+    let page: Page<CfFile> = get(client, &format!("{API}/mods/{mod_id}/files/{file_id}"), &[])?;
+    Ok(page.data)
+}
+
 fn mod_name(client: &reqwest::blocking::Client, mod_id: u64) -> String {
     get::<Page<CfMod>>(client, &format!("{API}/mods/{mod_id}"), &[])
         .map(|p| p.data.name)
@@ -217,6 +222,7 @@ fn mod_name(client: &reqwest::blocking::Client, mod_id: u64) -> String {
 }
 
 /// Installs a mod and its required dependencies into `instance`.
+/// `pick` is a specific file id for the mod itself; `None` takes the newest.
 pub fn install_with_dependencies(
     key: &str,
     project_id: &str,
@@ -225,6 +231,7 @@ pub fn install_with_dependencies(
     loader: &str,
     instance: &Path,
     progress: &Mutex<String>,
+    pick: Option<&str>,
 ) -> Result<Vec<ModEntry>> {
     let root: u64 = project_id
         .strip_prefix(ID_PREFIX)
@@ -251,16 +258,23 @@ pub fn install_with_dependencies(
             continue;
         }
         let pid = format!("{ID_PREFIX}{id}");
+        let pinned = if explicit { pick } else { None };
         if let Some(existing) = manifest.mods.iter_mut().find(|m| m.project_id == pid) {
-            if explicit {
-                existing.explicit = true;
-                promoted.push(pid.clone());
+            if pinned.map_or(true, |p| p == existing.version_id) {
+                if explicit {
+                    existing.explicit = true;
+                    promoted.push(pid.clone());
+                }
+                continue;
             }
-            continue;
         }
         let name = if name.is_empty() { mod_name(&client, id) } else { name };
         modrinth::set_progress_pub(progress, format!("Installing {name}..."));
-        let file = match latest_file(&client, id, game_version, loader) {
+        let found = match pinned {
+            Some(file_id) => file_by_id(&client, id, file_id),
+            None => latest_file(&client, id, game_version, loader),
+        };
+        let file = match found {
             Ok(f) => f,
             Err(e) if !explicit => {
                 modrinth::set_progress_pub(progress, format!("Skipped dependency {name}: {e}"));
@@ -291,6 +305,12 @@ pub fn install_with_dependencies(
             }
             return Err(e.context(format!("failed to install {name}")));
         }
+        if let Some(pos) = manifest.mods.iter().position(|m| m.project_id == pid) {
+            let old = manifest.mods.remove(pos);
+            if old.file != file.file_name {
+                let _ = fs::remove_file(mods_dir.join(old.file));
+            }
+        }
         let entry = ModEntry {
             project_id: pid,
             version_id: file.id.to_string(),
@@ -320,6 +340,7 @@ pub fn install_pack(
     game_version: &str,
     instance: &Path,
     progress: &Mutex<String>,
+    pick: Option<&str>,
 ) -> Result<ModEntry> {
     let id: u64 = project_id
         .strip_prefix(ID_PREFIX)
@@ -327,7 +348,10 @@ pub fn install_pack(
         .parse()
         .context("invalid CurseForge project id")?;
     let client = client(key)?;
-    let file = latest_file(&client, id, game_version, "Vanilla")?;
+    let file = match pick {
+        Some(file_id) => file_by_id(&client, id, file_id)?,
+        None => latest_file(&client, id, game_version, "Vanilla")?,
+    };
     let Some(url) = file.download_url.clone().filter(|u| !u.is_empty()) else {
         bail!("{title}: the author disabled downloads outside CurseForge. Install it manually.");
     };
@@ -374,12 +398,21 @@ pub fn page(key: &str, id: &str) -> Result<crate::project::ProjectPage> {
     let m: Value = get(&client, &format!("{API}/mods/{id}"), &[])?;
     let d = &m["data"];
     let desc: Value = get(&client, &format!("{API}/mods/{id}/description"), &[]).unwrap_or_default();
-    let files: Value = get(
-        &client,
-        &format!("{API}/mods/{id}/files"),
-        &[("pageSize", "50".to_string())],
-    )
-    .unwrap_or_default();
+    let mut files: Vec<Value> = Vec::new();
+    for index in (0..200).step_by(50) {
+        let page: Value = get(
+            &client,
+            &format!("{API}/mods/{id}/files"),
+            &[("pageSize", "50".to_string()), ("index", index.to_string())],
+        )
+        .unwrap_or_default();
+        let batch = page["data"].as_array().cloned().unwrap_or_default();
+        let full = batch.len() == 50;
+        files.extend(batch);
+        if !full {
+            break;
+        }
+    }
 
     let mut links = Vec::new();
     for (field, label) in [
@@ -413,11 +446,9 @@ pub fn page(key: &str, id: &str) -> Result<crate::project::ProjectPage> {
         }
     }
 
-    let rows = files["data"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|f| {
+    let rows: Vec<VersionRow> = files
+        .iter()
+        .map(|f| {
                     let tags: Vec<String> = f["gameVersions"]
                         .as_array()
                         .map(|g| g.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
@@ -428,6 +459,7 @@ pub fn page(key: &str, id: &str) -> Result<crate::project::ProjectPage> {
                         .cloned()
                         .collect();
                     VersionRow {
+                        id: f["id"].as_u64().map(|i| i.to_string()).unwrap_or_default(),
                         name: cf_text(&f["displayName"]),
                         number: cf_text(&f["fileName"]),
                         date: cf_text(&f["fileDate"]).chars().take(10).collect(),
@@ -441,10 +473,8 @@ pub fn page(key: &str, id: &str) -> Result<crate::project::ProjectPage> {
                         loaders: file_loaders,
                         downloads: f["downloadCount"].as_f64().unwrap_or(0.0) as u64,
                     }
-                })
-                .collect()
         })
-        .unwrap_or_default();
+        .collect();
 
     Ok(ProjectPage {
         title: cf_text(&d["name"]),

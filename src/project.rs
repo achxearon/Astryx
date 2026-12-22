@@ -17,6 +17,7 @@ pub struct GalleryImage {
 
 #[derive(Debug, Clone)]
 pub struct VersionRow {
+    pub id: String,
     pub name: String,
     pub number: String,
     pub date: String,
@@ -142,6 +143,7 @@ pub fn modrinth_page(id: &str) -> Result<ProjectPage> {
         .map(|a| {
             a.iter()
                 .map(|v| VersionRow {
+                    id: text(&v["id"]),
                     name: text(&v["name"]),
                     number: text(&v["version_number"]),
                     date: text(&v["date_published"]).chars().take(10).collect(),

@@ -12,6 +12,8 @@ pub(crate) struct ProjectView {
     error: Option<String>,
     rx: Option<Receiver<Result<ProjectPage>>>,
     tab: usize,
+    /// Versions tab: also list versions that do not match the target instance.
+    all_versions: bool,
     fresh: bool,
 }
 
@@ -71,6 +73,7 @@ impl NebulaApp {
             error: None,
             rx: Some(rx),
             tab: 0,
+            all_versions: false,
             fresh: true,
         });
     }
@@ -150,6 +153,29 @@ impl NebulaApp {
             }
         }
         let mut install = false;
+        // What the Versions tab needs, and the version picked there.
+        let mut picker = VersionPicker {
+            all: view.all_versions,
+            picked: None,
+            installed: match packs {
+                Some(modrinth::PackKind::Resource) => &self.installed_packs,
+                Some(modrinth::PackKind::Shader) => &self.installed_shaders,
+                None => &self.installed_mods,
+            }
+            .iter()
+            .find(|m| !modpacks && m.project_id == view.hit.project_id)
+            .map(|m| m.version_id.clone()),
+            game_version: target
+                .as_ref()
+                .filter(|_| !modpacks)
+                .map(|(_, version, _)| version.clone()),
+            loader: target
+                .as_ref()
+                .filter(|_| !modpacks && packs.is_none())
+                .map(|(_, _, loader)| loader.clone()),
+            can_install,
+            strict: packs.is_none() && !modpacks,
+        };
         let mut open_web: Option<String> = None;
         ui.horizontal_top(|ui| {
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
@@ -210,7 +236,7 @@ impl NebulaApp {
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
                             ui.set_width(full - SIDE_W - 30.0);
-                            self.project_main(ui, ctx, &mut view.tab, &view.blocks, page);
+                            self.project_main(ui, ctx, &mut view.tab, &view.blocks, page, &mut picker);
                         });
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
@@ -220,7 +246,7 @@ impl NebulaApp {
                     });
                 } else {
                     self.project_side(ui, ctx, page);
-                    self.project_main(ui, ctx, &mut view.tab, &view.blocks, page);
+                    self.project_main(ui, ctx, &mut view.tab, &view.blocks, page, &mut picker);
                 }
             }
             (None, Some(err)) => {
@@ -237,12 +263,14 @@ impl NebulaApp {
         if let Some(url) = open_web {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }
-        if install {
+        view.all_versions = picker.all;
+        let pick = picker.picked;
+        if install || pick.is_some() {
             let (id, title) = (view.hit.project_id.clone(), view.hit.title.clone());
             if modpacks {
-                self.start_modpack_download(id, title, ctx.clone());
+                self.start_modpack_download(id, title, pick, ctx.clone());
             } else {
-                self.start_mod_install(id, title, ctx.clone());
+                self.start_mod_install(id, title, pick, ctx.clone());
             }
         }
         view.page = page;
@@ -258,6 +286,7 @@ impl NebulaApp {
         tab: &mut usize,
         blocks: &[Block],
         page: &ProjectPage,
+        picker: &mut VersionPicker,
     ) {
         let mut labels = vec!["Description"];
         if !page.gallery.is_empty() {
@@ -271,7 +300,7 @@ impl NebulaApp {
         ui.add_space(12.0);
         match labels[*tab] {
             "Gallery" => self.project_gallery(ui, ctx, page),
-            "Versions" => project_versions(ui, page),
+            "Versions" => project_versions(ui, page, picker),
             _ => {
                 if blocks.is_empty() {
                     muted(ui, "No description.");
@@ -437,13 +466,53 @@ impl NebulaApp {
     }
 }
 
-fn project_versions(ui: &mut egui::Ui, page: &ProjectPage) {
+struct VersionPicker {
+    all: bool,
+    picked: Option<String>,
+    installed: Option<String>,
+    /// `None` when any Minecraft version or loader fits.
+    game_version: Option<String>,
+    loader: Option<String>,
+    can_install: bool,
+    /// Mods must match the instance; packs may be installed across versions.
+    strict: bool,
+}
+
+impl VersionPicker {
+    fn fits(&self, v: &project::VersionRow) -> bool {
+        let version_ok = self
+            .game_version
+            .as_ref()
+            .map_or(true, |g| v.game_versions.iter().any(|x| x == g));
+        let loader_ok = self.loader.as_ref().map_or(true, |l| {
+            v.loaders.is_empty()
+                || v.loaders.iter().any(|x| {
+                    x.eq_ignore_ascii_case(l) || (l == "Quilt" && x.eq_ignore_ascii_case("fabric"))
+                })
+        });
+        version_ok && loader_ok
+    }
+}
+
+fn project_versions(ui: &mut egui::Ui, page: &ProjectPage, picker: &mut VersionPicker) {
     const MAX: usize = 60;
     if page.versions.is_empty() {
         muted(ui, "No versions listed.");
         return;
     }
-    for v in page.versions.iter().take(MAX) {
+    if picker.game_version.is_some() {
+        ui.checkbox(&mut picker.all, "Show all versions");
+        ui.add_space(8.0);
+    }
+    let shown: Vec<&project::VersionRow> = page
+        .versions
+        .iter()
+        .filter(|v| picker.all || picker.fits(v))
+        .collect();
+    if shown.is_empty() {
+        muted(ui, "No compatible versions.");
+    }
+    for v in shown.iter().take(MAX) {
         egui::Frame::none()
             .fill(CARD)
             .stroke(Stroke::new(1.0_f32, BORDER))
@@ -460,6 +529,15 @@ fn project_versions(ui: &mut egui::Ui, page: &ProjectPage) {
                     };
                     ui.label(RichText::new(kind).size(12.0).color(color));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let installed = picker.installed.as_deref() == Some(v.id.as_str());
+                        let allowed = picker.can_install
+                            && !installed
+                            && !v.id.is_empty()
+                            && (!picker.strict || picker.fits(v));
+                        let label = if installed { "Installed" } else { "Install" };
+                        if ui.add_enabled(allowed, ghost_button(label)).clicked() {
+                            picker.picked = Some(v.id.clone());
+                        }
                         muted(ui, &format!("{}  ·  {} downloads", v.date, project::compact(v.downloads)));
                     });
                 });
@@ -484,7 +562,7 @@ fn project_versions(ui: &mut egui::Ui, page: &ProjectPage) {
             });
         ui.add_space(6.0);
     }
-    if page.versions.len() > MAX {
-        muted(ui, &format!("Showing {MAX} of {} versions.", page.versions.len()));
+    if shown.len() > MAX {
+        muted(ui, &format!("Showing {MAX} of {} versions.", shown.len()));
     }
 }

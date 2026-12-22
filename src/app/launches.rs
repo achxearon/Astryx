@@ -325,13 +325,13 @@ impl NebulaApp {
     }
 
     /// Downloads the newest `.mrpack` of a Modrinth modpack and imports it.
-    pub(crate) fn start_modpack_download(&mut self, project_id: String, title: String, ctx: egui::Context) {
+    pub(crate) fn start_modpack_download(&mut self, project_id: String, title: String, pick: Option<String>, ctx: egui::Context) {
         let name = format!("Install {title}");
         if self.active_launches.iter().any(|l| !l.done && l.name == name) {
             self.status = format!("{title} is already installing.");
             return;
         }
-        self.start_modpack_task(name, move || modrinth::modpack_download(&project_id), ctx);
+        self.start_modpack_task(name, move || modrinth::modpack_download(&project_id, pick.as_deref()), ctx);
     }
 
     /// Runs `source` to get a modpack file or link, then imports it as a new instance.

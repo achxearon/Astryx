@@ -695,7 +695,7 @@ impl NebulaApp {
         if let Some((project_id, name)) = update {
             // An installed mod is never a pack, whatever Browse last showed.
             self.browse_packs = None;
-            self.start_mod_install(project_id, name, ctx.clone());
+            self.start_mod_install(project_id, name, None, ctx.clone());
         }
     }
 }

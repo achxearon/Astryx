@@ -255,7 +255,11 @@ pub fn project_versions(
 }
 
 /// Download link of the newest `.mrpack` of a modpack project.
-pub fn modpack_download(project_id: &str) -> Result<String> {
+pub fn modpack_download(project_id: &str, pick: Option<&str>) -> Result<String> {
+    if let Some(id) = pick {
+        return pick_mrpack(&[version_by_id(id)?])
+            .context("this version has no downloadable .mrpack file");
+    }
     let client = client()?;
     let versions: Vec<Version> = client
         .get(format!("{MODRINTH_API}/project/{project_id}/version"))
@@ -394,7 +398,7 @@ pub fn record_pack(kind: PackKind, instance: &Path, entry: ModEntry) -> Result<O
     Ok(stale)
 }
 
-/// Installs the newest compatible version of a pack into its folder.
+/// Installs a pack into its folder: version `pick`, or the newest compatible one.
 pub fn install_pack(
     kind: PackKind,
     project_id: &str,
@@ -402,9 +406,13 @@ pub fn install_pack(
     game_version: &str,
     instance: &Path,
     progress: &Mutex<String>,
+    pick: Option<&str>,
 ) -> Result<ModEntry> {
     let client = client()?;
-    let version = latest_compatible(project_id, game_version, "Vanilla")?;
+    let version = match pick {
+        Some(id) => version_by_id(id)?,
+        None => latest_compatible(project_id, game_version, "Vanilla")?,
+    };
     let file = primary_file(&version)?.clone();
     set_progress(progress, format!("Installing {title}..."));
     let dir = instance.join(kind.dir());
@@ -540,6 +548,7 @@ pub fn install_with_dependencies(
     loader: &str,
     instance: &Path,
     progress: &Mutex<String>,
+    pick: Option<&str>,
 ) -> Result<Vec<ModEntry>> {
     if loader_tags(loader).is_empty() {
         bail!("Select Fabric, Quilt, NeoForge or Forge to install mods.");
@@ -555,7 +564,7 @@ pub fn install_with_dependencies(
     // (project id, pinned version id, display name, explicitly requested); a missing
     // project id is resolved from the version.
     let mut queue: Vec<(Option<String>, Option<String>, String, bool)> =
-        vec![(Some(project_id.to_string()), None, title.to_string(), true)];
+        vec![(Some(project_id.to_string()), pick.map(str::to_string), title.to_string(), true)];
 
     while let Some((queued_project, version_id, name, mut explicit)) = queue.pop() {
         if cancel_requested() {
@@ -809,6 +818,7 @@ mod tests {
             "Fabric",
             instance,
             &progress,
+            None,
         )
         .expect("install");
         assert!(installed.len() >= 2, "expected dependencies to install");

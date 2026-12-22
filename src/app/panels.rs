@@ -110,7 +110,9 @@ impl NebulaApp {
                 };
                 let live = l.live.lock().map(|p| p.clone()).unwrap_or_default();
                 let detail = if live.is_empty() { l.progress.clone() } else { live };
-                let mut progress_text = if detail.is_empty() {
+                let mut progress_text = if l.done && l.kind == LaunchKind::Install {
+                    l.status.clone()
+                } else if detail.is_empty() {
                     kind_label.to_string()
                 } else {
                     format!("{kind_label} · {detail}")

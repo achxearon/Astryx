@@ -666,14 +666,11 @@ impl NebulaApp {
                 });
                 if update_number.is_some() {
                     let update_rect = Rect::from_min_size(
-                        egui::pos2(toggle_rect.left() - 10.0 - 72.0, bottom - 26.0),
-                        Vec2::new(72.0, 28.0),
+                        egui::pos2(toggle_rect.left() - 10.0 - 24.0, bottom - 22.0),
+                        Vec2::new(24.0, 22.0),
                     );
                     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(update_rect), |ui| {
-                        if ui
-                            .add(ghost_button("Update").min_size(Vec2::new(72.0, 28.0)))
-                            .clicked()
-                        {
+                        if update_button(ui, "Update").clicked() {
                             update = Some((entry.project_id.clone(), entry.name.clone()));
                         }
                     });
@@ -696,6 +693,8 @@ impl NebulaApp {
             self.remove_mod(&file);
         }
         if let Some((project_id, name)) = update {
+            // An installed mod is never a pack, whatever Browse last showed.
+            self.browse_packs = None;
             self.start_mod_install(project_id, name, ctx.clone());
         }
     }

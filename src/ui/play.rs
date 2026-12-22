@@ -233,7 +233,6 @@ impl NebulaApp {
         let (mut pick, mut open) = (None, None);
         let mut any_running = false;
         let pulse = ((ctx.input(|i| i.time) * 4.0).sin() * 0.5 + 0.5) as f32;
-        let manage_at = |r: Rect| Rect::from_min_size(egui::pos2(r.right() - 12.0 - 72.0, r.bottom() - 12.0 - 24.0), Vec2::new(72.0, 24.0));
         for (row_i, row) in instances.chunks(cols).enumerate() {
             let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
             for (c, inst) in row.iter().enumerate() {
@@ -248,13 +247,9 @@ impl NebulaApp {
                 let card = ui
                     .interact(base, ui.id().with(("explore", &inst.dir)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let manage = ui
-                    .interact(manage_at(base), ui.id().with(("manage", &inst.dir)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let is_selected = selected.as_deref() == Some(inst.dir.as_str());
-                let hover = motion::hover_t(ctx, card.id, card.hovered() || manage.hovered());
+                let hover = motion::hover_t(ctx, card.id, card.hovered());
                 let sel_t = ctx.animate_bool_with_time_and_easing(card.id.with("sel"), is_selected, 0.22, egui::emath::easing::cubic_out);
-                let manage_t = ctx.animate_bool_with_time(manage.id.with("hover"), manage.hovered(), 0.14);
                 // The card rises, its picture swells and an accent line draws itself.
                 let rect = base.translate(Vec2::new(0.0, -motion::LIFT * hover));
                 let painter = ui.painter().with_clip_rect(rect);
@@ -272,10 +267,9 @@ impl NebulaApp {
                     painter.rect_filled(line, Rounding::ZERO, accent());
                 }
                 let nudge = 3.0 * hover;
-                let manage_rect = manage_at(rect).translate(Vec2::new(0.0, 4.0 * (1.0 - hover)));
                 let text_clip = painter.with_clip_rect(Rect::from_min_max(
                     egui::pos2(rect.left() + 14.0, rect.top()),
-                    egui::pos2(manage_rect.left() - 8.0, rect.bottom()),
+                    egui::pos2(rect.right() - 14.0, rect.bottom()),
                 ));
                 text_clip.text(
                     egui::pos2(rect.left() + 14.0 + nudge, rect.bottom() - 36.0),
@@ -297,19 +291,6 @@ impl NebulaApp {
                     painter.rect_filled(Rect::from_center_size(egui::pos2(rect.left() + 17.0, rect.top() + 16.0), Vec2::splat(6.0)), Rounding::ZERO, live);
                     painter.text(egui::pos2(rect.left() + 28.0, rect.top() + 16.0), Align2::LEFT_CENTER, "RUNNING", FontId::monospace(10.0), GREEN);
                 }
-                // MANAGE fades up with the card and lights on its own hover.
-                let mut button = painter.clone();
-                button.multiply_opacity(0.4 + 0.6 * hover);
-                let back = lerp_color(Color32::BLACK, accent_dim(), manage_t * 0.7);
-                button.rect_filled(manage_rect, Rounding::ZERO, Color32::from_rgba_unmultiplied(back.r(), back.g(), back.b(), (150.0 + 60.0 * manage_t) as u8));
-                button.rect_stroke(manage_rect, Rounding::ZERO, Stroke::new(1.0_f32, lerp_color(BORDER_HI, accent(), manage_t)));
-                button.text(
-                    manage_rect.center(),
-                    Align2::CENTER_CENTER,
-                    "MANAGE",
-                    FontId::monospace(10.0),
-                    lerp_color(Color32::from_gray(200), TEXT, manage_t),
-                );
                 if sel_t > 0.01 {
                     // The tick pops in with a small overshoot.
                     let pop = motion::back_out(sel_t);
@@ -321,10 +302,9 @@ impl NebulaApp {
                     painter.line_segment([m + Vec2::new(-1.5, 3.5) * k, m + Vec2::new(5.0, -3.5) * k], stroke);
                 }
                 ui.set_opacity(base_opacity);
-                if manage.clicked() {
-                    open = Some(inst.dir.clone());
-                } else if card.clicked() {
+                if card.clicked() {
                     pick = Some(inst.dir.clone());
+                    open = Some(inst.dir.clone());
                 }
             }
             if gap > ui.spacing().item_spacing.y {
@@ -375,17 +355,19 @@ impl NebulaApp {
                     },
                     None => ("Create an installation first".to_string(), MUTED),
                 };
-                let galley = ui.painter().layout_no_wrap(status, FontId::proportional(13.0), MUTED);
-                let start = bar.center().x - (galley.size().x + 17.0) / 2.0;
-                // The dot breathes while the game is starting.
-                let beat = if busy {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(33));
-                    0.45 + 0.55 * ((ctx.input(|i| i.time) * 5.0).sin() * 0.5 + 0.5) as f32
-                } else {
-                    1.0
-                };
-                ui.painter().rect_filled(Rect::from_center_size(egui::pos2(start + 3.5, cy), Vec2::splat(7.0)), Rounding::ZERO, color.gamma_multiply(beat));
-                ui.painter().galley(egui::pos2(start + 17.0, cy - galley.size().y / 2.0), galley, MUTED);
+                if status != "Ready to play" {
+                    let galley = ui.painter().layout_no_wrap(status, FontId::proportional(13.0), MUTED);
+                    let start = bar.center().x - (galley.size().x + 17.0) / 2.0;
+                    // The dot breathes while the game is starting.
+                    let beat = if busy {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+                        0.45 + 0.55 * ((ctx.input(|i| i.time) * 5.0).sin() * 0.5 + 0.5) as f32
+                    } else {
+                        1.0
+                    };
+                    ui.painter().rect_filled(Rect::from_center_size(egui::pos2(start + 3.5, cy), Vec2::splat(7.0)), Rounding::ZERO, color.gamma_multiply(beat));
+                    ui.painter().galley(egui::pos2(start + 17.0, cy - galley.size().y / 2.0), galley, MUTED);
+                }
 
                 // Play button.
                 let button = Rect::from_min_size(egui::pos2(bar.right() - pad - 190.0, cy - 26.0), Vec2::new(190.0, 52.0));

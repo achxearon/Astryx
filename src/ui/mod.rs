@@ -210,6 +210,25 @@ fn trash_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
         .on_hover_text(tip)
 }
 
+fn update_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
+    let color = if resp.hovered() { TEXT } else { accent() };
+    let stroke = Stroke::new(1.5_f32, color);
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let painter = ui.painter();
+    let line = |a: egui::Pos2, b: egui::Pos2| painter.line_segment([a, b], stroke);
+    // Download arrow over a tray.
+    line(at(0.0, -7.0), at(0.0, 2.0));
+    line(at(-4.0, -2.0), at(0.0, 2.0));
+    line(at(4.0, -2.0), at(0.0, 2.0));
+    line(at(-6.0, 3.0), at(-6.0, 7.0));
+    line(at(-6.0, 7.0), at(6.0, 7.0));
+    line(at(6.0, 7.0), at(6.0, 3.0));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+}
+
 fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
     if response.clicked() {

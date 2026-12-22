@@ -104,6 +104,7 @@ impl NebulaApp {
                             .ok()
                             .map(|m| m.starts_with("Resource pack installed") || m.starts_with("Shader pack installed"))
                             .unwrap_or(false);
+                        let is_mods = matches!(&res, Ok(m) if m.starts_with("Mods installed"));
                         let is_cancelled = matches!(&res, Ok(m) if m == "Cancelled.");
                         let is_launched = res
                             .as_ref()
@@ -168,8 +169,21 @@ impl NebulaApp {
                             self.import_path.clear();
                         }
                         self.instances = scan_instances();
-                        if (is_launched || is_pack || is_cancelled) && matches!(self.page, Page::Mods | Page::Instance) {
+                        if (is_launched || is_pack || is_cancelled || is_mods) && matches!(self.page, Page::Mods | Page::Instance) {
+                            // refresh_mods clears update notices; keep the pending ones.
+                            let pending = std::mem::take(&mut self.updates);
                             self.refresh_mods();
+                            self.updates = pending;
+                        }
+                        if is_mods {
+                            // Drop update notices that are now installed.
+                            let installed = &self.installed_mods;
+                            self.updates.retain(|(project, info)| {
+                                !installed.iter().any(|m| &m.project_id == project && m.version_id == info.version_id)
+                            });
+                            if self.updates.is_empty() {
+                                self.status = "All mods are up to date.".to_string();
+                            }
                         }
                     }
                 }

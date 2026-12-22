@@ -394,9 +394,9 @@ impl NebulaApp {
         }
         if let Some((project_id, title)) = install {
             if modpacks {
-                self.start_modpack_download(project_id, title, ctx.clone());
+                self.start_modpack_download(project_id, title, None, ctx.clone());
             } else {
-                self.start_mod_install(project_id, title, ctx.clone());
+                self.start_mod_install(project_id, title, None, ctx.clone());
             }
         }
     }

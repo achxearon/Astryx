@@ -40,7 +40,7 @@ impl NebulaApp {
         });
     }
 
-    pub(crate) fn start_mod_install(&mut self, project_id: String, title: String, ctx: egui::Context) {
+    pub(crate) fn start_mod_install(&mut self, project_id: String, title: String, pick: Option<String>, ctx: egui::Context) {
         let Some((instance, version, loader)) = self.mods_target() else {
             return;
         };
@@ -89,9 +89,9 @@ impl NebulaApp {
             let res = (|| -> Result<String> {
                 let installed = if let Some(kind) = packs {
                     vec![if project_id.starts_with(curseforge::ID_PREFIX) {
-                        curseforge::install_pack(kind, &cf_key, &project_id, &title, &version, &instance, &progress)?
+                        curseforge::install_pack(kind, &cf_key, &project_id, &title, &version, &instance, &progress, pick.as_deref())?
                     } else {
-                        modrinth::install_pack(kind, &project_id, &title, &version, &instance, &progress)?
+                        modrinth::install_pack(kind, &project_id, &title, &version, &instance, &progress, pick.as_deref())?
                     }]
                 } else if project_id.starts_with(curseforge::ID_PREFIX) {
                     curseforge::install_with_dependencies(
@@ -102,6 +102,7 @@ impl NebulaApp {
                         &loader,
                         &instance,
                         &progress,
+                        pick.as_deref(),
                     )?
                 } else {
                     modrinth::install_with_dependencies(
@@ -111,6 +112,7 @@ impl NebulaApp {
                         &loader,
                         &instance,
                         &progress,
+                        pick.as_deref(),
                     )?
                 };
                 let names = installed

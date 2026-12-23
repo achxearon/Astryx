@@ -1,13 +1,11 @@
-//! The Play tab: a banner for the selected installation, every installation as a
-//! card to pick from, and the bar with the ready status and the Play button.
+//! The main menu: the selected installation's art behind the whole window, its
+//! title and Launch button, and a row of installation cards along the bottom.
 
 use super::*;
 
-const HERO_H: f32 = 340.0;
-/// Smallest installation card height.
-const CARD_H: f32 = 96.0;
-const PLAY_BAR_H: f32 = 76.0;
-/// Delay between the lines of the banner entrance.
+const CARD_W: f32 = 240.0;
+const CARD_H: f32 = 135.0;
+/// Delay between the lines of the title entrance.
 const HERO_STEP: f64 = 0.07;
 /// Text on top of an accent-colored fill.
 const ON_ACCENT: Color32 = Color32::from_rgb(18, 12, 32);
@@ -25,11 +23,52 @@ fn loader_label(inst: &instance::InstanceSummary) -> String {
     }
 }
 
-/// Wrapped text in at most `rows` rows.
-fn wrapped(painter: &egui::Painter, text: &str, size: f32, color: Color32, width: f32, rows: usize) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(size), color, width);
-    job.wrap.max_rows = rows;
-    painter.layout_job(job)
+/// How far the Home art is magnified to leave room for the parallax drift.
+const PARALLAX_ZOOM: f32 = 1.06;
+
+/// `color` scaled up to a bright shade of the same hue.
+fn vivid(color: Color32) -> Color32 {
+    let k = 235.0 / f32::from(color.r().max(color.g()).max(color.b()).max(1));
+    let up = |c: u8| (f32::from(c) * k.max(1.0)).min(255.0) as u8;
+    Color32::from_rgb(up(color.r()), up(color.g()), up(color.b()))
+}
+
+/// A two-colour gradient over `rect`, top to bottom or left to right.
+fn gradient(rect: Rect, from: Color32, to: Color32, vertical: bool) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let (tr, bl) = if vertical { (from, to) } else { (to, from) };
+    mesh.colored_vertex(rect.left_top(), from);
+    mesh.colored_vertex(rect.right_top(), tr);
+    mesh.colored_vertex(rect.right_bottom(), to);
+    mesh.colored_vertex(rect.left_bottom(), bl);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    mesh
+}
+
+/// A darkening that is clear in the middle and deepens towards the corners.
+fn vignette(rect: Rect) -> egui::Mesh {
+    const COLS: u32 = 24;
+    const ROWS: u32 = 16;
+    let mut mesh = egui::Mesh::default();
+    for row in 0..=ROWS {
+        for col in 0..=COLS {
+            let (u, v) = (col as f32 / COLS as f32, row as f32 / ROWS as f32);
+            let dist = Vec2::new(u * 2.0 - 1.0, v * 2.0 - 1.0).length() / std::f32::consts::SQRT_2;
+            let t = ((dist - 0.3) / 0.7).clamp(0.0, 1.0);
+            let pos = rect.min + Vec2::new(u * rect.width(), v * rect.height());
+            mesh.colored_vertex(pos, Color32::from_black_alpha((t * t * (3.0 - 2.0 * t) * 155.0) as u8));
+        }
+    }
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let a = row * (COLS + 1) + col;
+            let b = a + COLS + 1;
+            mesh.add_triangle(a, a + 1, b + 1);
+            mesh.add_triangle(a, b + 1, b);
+        }
+    }
+    mesh
 }
 
 impl NebulaApp {
@@ -50,135 +89,108 @@ impl NebulaApp {
             .or_else(|| self.last_played_instance())
     }
 
-    pub(crate) fn home_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        self.ensure_topo(ctx);
-        let selected = self.selected_instance(ctx);
-        // Picking another installation, or coming back to this tab, replays the entrance.
-        let key = selected.as_ref().map(|i| i.dir.clone()).unwrap_or_default();
-        let width = ui.available_width();
-        let (hero, _) = ui.allocate_exact_size(Vec2::new(width, HERO_H), Sense::hover());
-        self.paint_topo(ui, hero);
-        let art_ver = selected.as_ref().map(|i| i.mc_version.clone()).unwrap_or_default();
-        self.art.request(&art_ver, ctx);
-        if let Some(tex) = self.art.get(&art_ver) {
-            // The cover fades in and drifts a little against the pointer.
-            let (fade, _) = motion::enter_step(ctx, "hero", &key, &format!("{key}:cover"), 0, HERO_STEP);
-            let (tx, ty) = ctx.pointer_hover_pos().filter(|p| hero.contains(*p)).map_or((0.0, 0.0), |p| {
-                (-(p.x - hero.center().x) / hero.width() * 0.03, -(p.y - hero.center().y) / hero.height() * 0.03)
-            });
-            let pan = Vec2::new(
-                ctx.animate_value_with_time(egui::Id::new("hero-pan-x"), tx, 0.45),
-                ctx.animate_value_with_time(egui::Id::new("hero-pan-y"), ty, 0.45),
-            );
-            crate::art::paint_cover_with(ui, tex, hero, 1.06, pan, fade);
+    /// Art of the selected (by default last used) installation behind the window.
+    /// Must run before the panels so that they draw on top of it.
+    pub(crate) fn paint_home_art(&mut self, ctx: &egui::Context) {
+        let Some(inst) = self.selected_instance(ctx) else { return };
+        self.art.request(&inst.mc_version, ctx);
+        let Some(tex) = self.art.get(&inst.mc_version) else { return };
+        let screen = ctx.screen_rect();
+        let (size, aspect) = (tex.size_vec2(), screen.width() / screen.height().max(1.0));
+        let tex_aspect = size.x / size.y;
+        let view = if aspect > tex_aspect { Vec2::new(1.0, tex_aspect / aspect) } else { Vec2::new(aspect / tex_aspect, 1.0) };
+        // Parallax: zoomed in a little so the picture can drift against the pointer.
+        let view = view / PARALLAX_ZOOM;
+        let margin = view * (PARALLAX_ZOOM - 1.0) * 0.5;
+        let target = ctx.input(|i| i.pointer.hover_pos()).map_or(Vec2::ZERO, |p| {
+            let d = (p - screen.center()) / (screen.size() * 0.5).max(Vec2::splat(1.0));
+            d.clamp(Vec2::splat(-1.0), Vec2::splat(1.0))
+        });
+        let id = egui::Id::new("home-parallax");
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        let mut drift: Vec2 = ctx.data(|d| d.get_temp(id)).unwrap_or(Vec2::ZERO);
+        drift += (target - drift) * (1.0 - (-6.0 * dt).exp());
+        if (target - drift).length() > 0.002 {
+            ctx.request_repaint();
         }
-        scrim(ui, hero, 70);
-        ui.painter().rect_stroke(hero, Rounding::ZERO, Stroke::new(1.0_f32, BORDER));
+        ctx.data_mut(|d| d.insert_temp(id, drift));
+        let offset = Vec2::new(drift.x * margin.x, drift.y * margin.y);
+        let uv = Rect::from_center_size(egui::pos2(0.5, 0.5) + offset, view);
+        // A new picture fades in.
+        let fade = ctx.animate_bool_with_time(egui::Id::new(("home-art", &inst.mc_version)), true, 0.4);
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        painter.image(tex.id(), screen, uv, Color32::from_white_alpha((fade * 255.0) as u8));
+        painter.rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(60));
+        painter.add(egui::Shape::mesh(vignette(screen)));
+        // Darker towards the bottom, where the cards sit.
+        let mut shade = egui::Mesh::default();
+        let mid = screen.center().y;
+        shade.colored_vertex(egui::pos2(screen.left(), mid), Color32::TRANSPARENT);
+        shade.colored_vertex(egui::pos2(screen.right(), mid), Color32::TRANSPARENT);
+        shade.colored_vertex(screen.right_bottom(), Color32::from_black_alpha(190));
+        shade.colored_vertex(screen.left_bottom(), Color32::from_black_alpha(190));
+        shade.add_triangle(0, 1, 2);
+        shade.add_triangle(0, 2, 3);
+        painter.add(egui::Shape::mesh(shade));
+        // Darker on the left, behind the title and the Launch button.
+        let mut side = screen;
+        side.set_width(screen.width() * 0.45);
+        painter.add(egui::Shape::mesh(gradient(side, Color32::from_black_alpha(140), Color32::TRANSPARENT, false)));
+    }
 
-        let painter = ui.painter().with_clip_rect(hero);
-        // Each line of the banner rises in after the one before it.
-        let line = |n: usize| {
-            let (alpha, dy) = motion::enter_step(ctx, "hero", &key, &format!("{key}:{n}"), n, HERO_STEP);
-            let mut p = painter.clone();
-            p.set_opacity(alpha);
-            (p, dy)
+    pub(crate) fn home_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let selected = self.selected_instance(ctx);
+        let key = selected.as_ref().map(|i| i.dir.clone()).unwrap_or_default();
+        let busy = self.is_any_launch_active();
+        let (mut play, mut go_new, mut go_import) = (None, false, false);
+        // Space left for the title block above the card row.
+        // Short windows get smaller cards so the row does not cover the title.
+        let card_h = (ui.available_height() - 270.0).clamp(72.0, CARD_H);
+        let row_h = card_h + 70.0;
+        let top_h = (ui.available_height() - row_h - 24.0).max(200.0);
+        ui.add_space((top_h - 190.0).max(0.0) * 0.6);
+
+        let entrance = motion::begin(ui, "hero", &key, &format!("{key}:title"), 1, HERO_STEP);
+        let title = selected.as_ref().map_or("Welcome to Astryx", |i| i.name.as_str());
+        ui.add(egui::Label::new(RichText::new(title).size(52.0).strong().color(TEXT)).truncate());
+        let sub = match &selected {
+            Some(i) => format!("{} · {} · {} mods", loader_label(i), i.mc_version, mod_count(&i.dir)),
+            None => "Create an installation to start playing.".to_string(),
         };
-        let x = hero.left() + 36.0;
-        let mut y = hero.top() + 40.0;
-        let text_w = (hero.width() * 0.5).max(280.0);
-        let (mut go_new, mut go_import, mut go_notes) = (false, false, false);
-
-        let tag = match &selected {
-            Some(inst) if playtime::running_instance(&inst.dir).is_some() => "RUNNING",
-            Some(inst) if inst.playtime_secs > 0 => "LAST PLAYED",
-            Some(_) => "READY TO PLAY",
-            None => "WELCOME",
-        };
-        let (p, dy) = line(1);
-        let galley = p.layout_no_wrap(tag.to_string(), FontId::monospace(10.5), ON_ACCENT);
-        let chip = Rect::from_min_size(egui::pos2(x, y), galley.size() + Vec2::new(32.0, 12.0));
-        let shown = chip.translate(Vec2::new(0.0, dy));
-        p.rect_filled(shown, Rounding::ZERO, accent());
-        p.rect_filled(Rect::from_center_size(egui::pos2(shown.left() + 12.0, shown.center().y), Vec2::splat(6.0)), Rounding::ZERO, ON_ACCENT);
-        p.galley(egui::pos2(shown.left() + 22.0, shown.top() + 6.0), galley, ON_ACCENT);
-        y += chip.height() + 18.0;
-
-        match &selected {
+        ui.label(RichText::new(sub).size(15.0).color(Color32::from_white_alpha(220)));
+        ui.add_space(14.0);
+        ui.horizontal(|ui| match &selected {
             Some(inst) => {
-                let (p, dy) = line(2);
-                let title = wrapped(&p, &inst.name, 52.0, TEXT, text_w, 2);
-                let title_h = title.size().y;
-                p.galley(egui::pos2(x, y + dy), title, TEXT);
-                y += title_h + 10.0;
-                let (p, dy) = line(3);
-                let sub = format!("{} · {} · {} mods", loader_label(inst), inst.mc_version, mod_count(&inst.dir));
-                let sub = wrapped(&p, &sub, 15.0, Color32::from_white_alpha(215), text_w, 1);
-                let sub_h = sub.size().y;
-                p.galley(egui::pos2(x, y + dy), sub, Color32::from_white_alpha(215));
-                y += sub_h + 4.0;
-                if inst.playtime_secs > 0 {
-                    let (p, dy) = line(4);
-                    let played = format!("{} played", playtime::format_duration(inst.playtime_secs));
-                    let galley = wrapped(&p, &played, 13.0, MUTED, text_w, 1);
-                    let h = galley.size().y;
-                    p.galley(egui::pos2(x, y + dy), galley, MUTED);
-                    y += h + 4.0;
+                let button = egui::Button::new(RichText::new("▶  LAUNCH").size(17.0).strong().color(Color32::WHITE))
+                    .fill(vivid(accent()))
+                    .rounding(Rounding::ZERO)
+                    .min_size(Vec2::new(190.0, 52.0));
+                if ui.add_enabled(!busy, button).clicked() {
+                    play = Some(inst.dir.clone());
                 }
-                y += 14.0;
-                let link = Rect::from_min_size(egui::pos2(x, y), Vec2::new(120.0, 26.0));
-                let response = ui
-                    .interact(link, ui.id().with("whats-new"), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let hover = ctx.animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.16);
-                let (p, dy) = line(5);
-                let color = lerp_color(accent(), lighten(accent(), 40), hover);
-                let label = p.layout_no_wrap("What's new".to_string(), FontId::proportional(14.5), color);
-                let label_w = label.size().x;
-                let cy = link.center().y + dy;
-                p.galley(egui::pos2(link.left(), cy - label.size().y / 2.0), label, color);
-                p.text(egui::pos2(link.left() + label_w + 8.0 + 4.0 * hover, cy), Align2::LEFT_CENTER, "→", FontId::proportional(14.5), color);
-                // The underline grows out from the left.
-                p.hline(link.left()..=link.left() + label_w * hover, cy + 11.0, Stroke::new(1.0_f32, color));
-                go_notes = response.clicked();
-
-                let (p, dy) = line(6);
-                let chip_text = format!("JAVA  /  {}", inst.mc_version.to_uppercase());
-                let galley = p.layout_no_wrap(chip_text, FontId::monospace(11.0), TEXT);
-                let box_rect = Rect::from_min_size(
-                    egui::pos2(hero.right() - 16.0 - galley.size().x - 24.0, hero.bottom() - 16.0 - galley.size().y - 16.0 + dy),
-                    galley.size() + Vec2::new(24.0, 16.0),
-                );
-                p.rect_filled(box_rect, Rounding::ZERO, Color32::from_black_alpha(150));
-                p.rect_stroke(box_rect, Rounding::ZERO, Stroke::new(1.0_f32, BORDER_HI));
-                p.galley(box_rect.min + Vec2::new(12.0, 8.0), galley, TEXT);
+                ui.add_space(10.0);
+                if busy {
+                    ui.label(RichText::new("Launching…").color(TEXT));
+                } else if let Some(started) = playtime::running_instance(&inst.dir) {
+                    ui.label(RichText::new(format!("Running · {}", playtime::since_label(started))).color(GREEN));
+                }
             }
             None => {
-                let (p, dy) = line(2);
-                let title = wrapped(&p, "Welcome to Astryx", 52.0, TEXT, text_w, 2);
-                let title_h = title.size().y;
-                p.galley(egui::pos2(x, y + dy), title, TEXT);
-                y += title_h + 10.0;
-                let (p, dy) = line(3);
-                p.text(egui::pos2(x, y + dy), Align2::LEFT_TOP, "Create an installation to start playing.", FontId::proportional(15.0), Color32::from_white_alpha(215));
-                y += 40.0;
-                let area = Rect::from_min_size(egui::pos2(x, y), Vec2::new(420.0, 40.0));
-                let entrance = motion::begin(ui, "hero", &key, &format!("{key}:buttons"), 4, HERO_STEP);
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(area), |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.add(primary_button("New instance").min_size(Vec2::new(0.0, 38.0))).clicked() {
-                            go_new = true;
-                        }
-                        if ui.add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 38.0))).clicked() {
-                            go_import = true;
-                        }
-                    });
-                });
-                motion::end(ui, entrance);
+                go_new = ui.add(primary_button("New instance").min_size(Vec2::new(0.0, 40.0))).clicked();
+                go_import = ui.add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 40.0))).clicked();
             }
-        }
+        });
+        motion::end(ui, entrance);
 
         if !self.instances.is_empty() {
-            self.explore_row(ui, ctx, selected.as_ref().map(|i| i.dir.clone()));
+            // Pinned to the bottom edge, so the page never grows past the window.
+            let mut area = ui.max_rect();
+            area.min.y = area.bottom() - row_h;
+            let dir = selected.as_ref().map(|i| i.dir.clone());
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(area), |ui| self.instance_row(ui, ctx, dir, card_h));
+        }
+        if let Some(dir) = play {
+            self.start_instance(dir, ctx.clone());
         }
         if go_new {
             self.page = Page::New;
@@ -186,62 +198,32 @@ impl NebulaApp {
         if go_import {
             self.import_open = true;
         }
-        if go_notes {
-            self.page = Page::Patch;
-        }
     }
 
-    /// Every installation as a card, filling the space under the banner.
-    fn explore_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, selected: Option<String>) {
-        let width = ui.available_width();
+    /// Installation cards in one sideways-scrolling row, the last used first.
+    fn instance_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, selected: Option<String>, card_h: f32) {
         let (mut go_new, mut go_import) = (false, false);
-        ui.add_space(24.0);
-        let heading = motion::begin(ui, "play-head", "play", "head", 0, 0.05);
-        let (head, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
-        let title = ui.painter().layout_no_wrap("Installations".to_string(), FontId::proportional(17.0), TEXT);
-        let title_w = title.size().x;
-        ui.painter().galley(egui::pos2(head.left(), head.center().y - title.size().y / 2.0), title, TEXT);
-        ui.painter().text(
-            egui::pos2(head.left() + title_w + 14.0, head.center().y + 1.0),
-            Align2::LEFT_CENTER,
-            format!("JAVA EDITION  /  {:02}", self.instances.len()),
-            FontId::monospace(11.0),
-            MUTED,
-        );
-        let buttons = Rect::from_min_max(egui::pos2(head.right() - 340.0, head.top()), head.right_bottom());
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(buttons), |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Installations").size(15.0).color(TEXT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(primary_button("New instance").min_size(Vec2::new(0.0, 34.0))).clicked() {
-                    go_new = true;
-                }
-                if ui.add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 34.0))).clicked() {
-                    go_import = true;
-                }
+                go_new = ui.add(primary_button("New instance")).clicked();
+                go_import = ui.add(ghost_button("Import modpack")).clicked();
             });
         });
-        motion::end(ui, heading);
         ui.add_space(8.0);
-
-        let instances = self.instances.clone();
-        let gap = 16.0;
-        let cols = if width >= 760.0 { 3 } else { 2 };
-        let rows = instances.len().div_ceil(cols).max(1);
-        let card_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
-        // Few installations get taller cards so the page stays filled; many scroll.
-        let space = ui.clip_rect().bottom() - ui.cursor().top() - 24.0;
-        let card_h = ((space - gap * (rows as f32 - 1.0)) / rows as f32).clamp(CARD_H, 190.0);
-        let (mut pick, mut open) = (None, None);
+        let mut instances = self.instances.clone();
+        instances.sort_by_key(|i| i.dir != self.config.last_played);
+        let card_w = CARD_W * card_h / CARD_H;
+        let mut pick = None;
         let mut any_running = false;
         let pulse = ((ctx.input(|i| i.time) * 4.0).sin() * 0.5 + 0.5) as f32;
-        for (row_i, row) in instances.chunks(cols).enumerate() {
-            let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
-            for (c, inst) in row.iter().enumerate() {
-                // The wave starts after the heading.
-                let (alpha, dy) = motion::enter(ctx, "play", "play", &inst.dir, row_i + c + 2);
-                let base = Rect::from_min_size(
-                    egui::pos2(row_rect.left() + c as f32 * (card_w + gap), row_rect.top() + dy),
-                    Vec2::new(card_w, card_h),
-                );
+        egui::ScrollArea::horizontal().id_salt("instance-row").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for (n, inst) in instances.iter().enumerate() {
+                    let (alpha, dy) = motion::enter(ctx, "play", "play", &inst.dir, n + 2);
+                    let (slot, _) = ui.allocate_exact_size(Vec2::new(card_w, card_h + motion::LIFT), Sense::hover());
+                    let base = Rect::from_min_size(slot.min + Vec2::new(0.0, motion::LIFT + dy), Vec2::new(card_w, card_h));
                 let base_opacity = ui.opacity();
                 ui.set_opacity(base_opacity * alpha);
                 let card = ui
@@ -252,15 +234,20 @@ impl NebulaApp {
                 let sel_t = ctx.animate_bool_with_time_and_easing(card.id.with("sel"), is_selected, 0.22, egui::emath::easing::cubic_out);
                 // The card rises, its picture swells and an accent line draws itself.
                 let rect = base.translate(Vec2::new(0.0, -motion::LIFT * hover));
-                let painter = ui.painter().with_clip_rect(rect);
+                let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
                 painter.rect_filled(rect, Rounding::ZERO, CARD);
                 self.art.request(&inst.mc_version, ctx);
                 if let Some(tex) = self.art.get(&inst.mc_version) {
                     crate::art::paint_cover_with(ui, tex, rect, 1.0 + 0.08 * hover, Vec2::ZERO, 1.0);
                 }
-                painter.rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha((150.0 - 45.0 * hover) as u8));
+                painter.rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha((150.0 - 110.0 * sel_t.max(hover)) as u8));
+                // Keeps the name readable on the brighter picture.
+                let mut foot = rect;
+                foot.min.y = rect.bottom() - rect.height() * 0.55;
+                painter.add(egui::Shape::mesh(gradient(foot, Color32::TRANSPARENT, Color32::from_black_alpha(170), true)));
                 let border = lerp_color(lerp_color(BORDER, BORDER_HI, hover), accent(), sel_t);
-                painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, border));
+                let width = 1.0 + sel_t;
+                painter.rect_stroke(rect.shrink(width / 2.0), Rounding::ZERO, Stroke::new(width, border));
                 let line_t = sel_t.max(hover * 0.85);
                 if line_t > 0.01 {
                     let line = Rect::from_min_size(egui::pos2(rect.left(), rect.bottom() - 2.0), Vec2::new(rect.width() * line_t, 2.0));
@@ -302,22 +289,17 @@ impl NebulaApp {
                     painter.line_segment([m + Vec2::new(-1.5, 3.5) * k, m + Vec2::new(5.0, -3.5) * k], stroke);
                 }
                 ui.set_opacity(base_opacity);
-                if card.clicked() {
-                    pick = Some(inst.dir.clone());
-                    open = Some(inst.dir.clone());
+                    if card.clicked() {
+                        pick = Some(inst.dir.clone());
+                    }
                 }
-            }
-            if gap > ui.spacing().item_spacing.y {
-                ui.add_space(gap - ui.spacing().item_spacing.y);
-            }
-        }
+            });
+        });
         if any_running {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if let Some(dir) = pick {
-            ctx.data_mut(|d| d.insert_temp(selected_id(), dir));
-        }
-        if let Some(dir) = open {
+            ctx.data_mut(|d| d.insert_temp(selected_id(), dir.clone()));
             self.open_detail(dir);
         }
         if go_new {
@@ -325,104 +307,6 @@ impl NebulaApp {
         }
         if go_import {
             self.import_open = true;
-        }
-    }
-
-    // ----- Play bar ----------------------------------------------------
-
-    /// Bottom bar of the Play tab: installation selector, status and the Play button.
-    pub(crate) fn play_bar(&mut self, ctx: &egui::Context) {
-        let selected = self.selected_instance(ctx);
-        let busy = self.is_any_launch_active();
-        let (mut play, mut go_new) = (None, false);
-        egui::TopBottomPanel::bottom("playbar")
-            .exact_height(PLAY_BAR_H)
-            .show_separator_line(false)
-            .frame(egui::Frame::none().fill(PANEL))
-            .show(ctx, |ui| {
-                let bar = ui.max_rect();
-                let id = egui::Id::new("playbar");
-                ui.painter().hline(bar.x_range(), bar.top() + 0.5, Stroke::new(1.0_f32, BORDER));
-                let pad = 28.0;
-                let cy = bar.center().y;
-
-                // Status in the middle.
-                let (status, color) = match &selected {
-                    _ if busy => ("Launching…".to_string(), accent()),
-                    Some(inst) => match playtime::running_instance(&inst.dir) {
-                        Some(started) => (format!("Running · {}", playtime::since_label(started)), GREEN),
-                        None => ("Ready to play".to_string(), GREEN),
-                    },
-                    None => ("Create an installation first".to_string(), MUTED),
-                };
-                if status != "Ready to play" {
-                    let galley = ui.painter().layout_no_wrap(status, FontId::proportional(13.0), MUTED);
-                    let start = bar.center().x - (galley.size().x + 17.0) / 2.0;
-                    // The dot breathes while the game is starting.
-                    let beat = if busy {
-                        ctx.request_repaint_after(std::time::Duration::from_millis(33));
-                        0.45 + 0.55 * ((ctx.input(|i| i.time) * 5.0).sin() * 0.5 + 0.5) as f32
-                    } else {
-                        1.0
-                    };
-                    ui.painter().rect_filled(Rect::from_center_size(egui::pos2(start + 3.5, cy), Vec2::splat(7.0)), Rounding::ZERO, color.gamma_multiply(beat));
-                    ui.painter().galley(egui::pos2(start + 17.0, cy - galley.size().y / 2.0), galley, MUTED);
-                }
-
-                // Play button.
-                let button = Rect::from_min_size(egui::pos2(bar.right() - pad - 190.0, cy - 26.0), Vec2::new(190.0, 52.0));
-                match &selected {
-                    Some(inst) => {
-                        let enabled = !busy;
-                        let response = ui
-                            .interact(button, id.with("play"), if enabled { Sense::click() } else { Sense::hover() })
-                            .on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
-                        let hov = ctx.animate_bool_with_time(id.with("play-hover"), enabled && response.hovered(), 0.14);
-                        let prs = ctx.animate_bool_with_time(id.with("play-press"), enabled && response.is_pointer_button_down_on(), 0.06);
-                        let (face, edge, ink) = if !enabled {
-                            (CARD_HI, CARD, MUTED)
-                        } else {
-                            (lerp_color(accent(), lighten(accent(), 18), hov), accent_dim(), ON_ACCENT)
-                        };
-                        // A glow swells around the button and the face sinks when pressed.
-                        if hov > 0.0 {
-                            ui.painter().rect_filled(button.expand(6.0 * hov), Rounding::ZERO, accent().gamma_multiply(0.14 * hov));
-                        }
-                        let down = 2.0 * prs;
-                        ui.painter().rect_filled(button, Rounding::ZERO, edge);
-                        let top = Rect::from_min_size(button.min + Vec2::new(0.0, down), Vec2::new(button.width(), button.height() - 4.0));
-                        ui.painter().rect_filled(top, Rounding::ZERO, face);
-                        let label = ui.painter().layout_no_wrap("PLAY".to_string(), FontId::proportional(17.0), ink);
-                        let total = 12.0 + 10.0 + label.size().x;
-                        // The arrow leans forward on hover.
-                        let left = top.center().x - total / 2.0 + 3.0 * hov;
-                        let m = egui::pos2(left, top.center().y);
-                        ui.painter().add(egui::Shape::convex_polygon(
-                            vec![m + Vec2::new(0.0, -7.0), m + Vec2::new(12.0, 0.0), m + Vec2::new(0.0, 7.0)],
-                            ink,
-                            Stroke::NONE,
-                        ));
-                        ui.painter().galley(egui::pos2(left + 22.0, top.center().y - label.size().y / 2.0), label, ink);
-                        if enabled && response.clicked() {
-                            play = Some(inst.dir.clone());
-                        }
-                    }
-                    None => {
-                        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(button), |ui| {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(primary_button("New instance").min_size(Vec2::new(0.0, 40.0))).clicked() {
-                                    go_new = true;
-                                }
-                            });
-                        });
-                    }
-                }
-            });
-        if let Some(dir) = play {
-            self.start_instance(dir, ctx.clone());
-        }
-        if go_new {
-            self.page = Page::New;
         }
     }
 }

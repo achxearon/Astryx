@@ -761,12 +761,11 @@ impl eframe::App for NebulaApp {
 
         let previous_page = self.page;
 
-        self.bottom_bar(ctx);
-        self.sidebar(ctx);
-        self.top_bar(ctx);
         if self.page == Page::Home {
-            self.play_bar(ctx);
+            self.paint_home_art(ctx);
         }
+        self.bottom_bar(ctx);
+        self.top_bar(ctx);
         self.launch_panel(ctx);
         self.blackhole_overlay(ctx);
 
@@ -799,17 +798,22 @@ impl eframe::App for NebulaApp {
                 let dx = self.page_dir * (1.0 - eased) * 48.0;
                 // Card grids size themselves from the width, so a scrollbar that
                 // comes and goes would resize them every frame.
-                let bar = if matches!(self.page, Page::Home | Page::Mods) {
+                let bar = if self.page == Page::Mods {
                     egui::scroll_area::ScrollBarVisibility::AlwaysVisible
                 } else {
                     egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
                 };
+                // The main menu fits the window and does not scroll.
+                if self.page == Page::Home {
+                    ui::slide_in(ui, dx, |ui| self.home_ui(ui, ctx));
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(bar)
                     .show(ui, |ui| {
                         ui::slide_in(ui, dx, |ui| match self.page {
-                            Page::Home => self.home_ui(ui, ctx),
+                            Page::Home => {}
                             Page::Mods => self.mods_ui(ui, ctx),
                             Page::New => self.new_ui(ui, ctx),
                             Page::Settings => {

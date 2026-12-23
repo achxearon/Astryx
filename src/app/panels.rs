@@ -20,9 +20,10 @@ impl NebulaApp {
                 .min_size(Vec2::new(0.0, 22.0))
         };
         egui::TopBottomPanel::bottom("statusbar")
+            .show_separator_line(self.page != Page::Home)
             .frame(
                 egui::Frame::none()
-                    .fill(BG)
+                    .fill(if self.page == Page::Home { Color32::TRANSPARENT } else { BG })
                     .inner_margin(egui::Margin::symmetric(28.0, 6.0)),
             )
             .show(ctx, |ui| {

@@ -20,7 +20,6 @@ mod popups;
 mod project;
 pub(crate) use project::ProjectView;
 mod settings;
-mod sidebar;
 mod topbar;
 mod skin_model;
 mod skins;
@@ -470,36 +469,6 @@ impl NebulaApp {
         }
     }
 
-    pub(crate) fn paint_topo(&self, ui: &egui::Ui, rect: Rect) {
-        match &self.topo {
-            Some(tex) => {
-                let size = tex.size_vec2();
-                let tex_aspect = size.x / size.y;
-                let rect_aspect = rect.width() / rect.height().max(1.0);
-                let uv = if rect_aspect > tex_aspect {
-                    let h = tex_aspect / rect_aspect;
-                    Rect::from_min_max(
-                        egui::pos2(0.0, (1.0 - h) / 2.0),
-                        egui::pos2(1.0, (1.0 + h) / 2.0),
-                    )
-                } else {
-                    let w = rect_aspect / tex_aspect;
-                    Rect::from_min_max(
-                        egui::pos2((1.0 - w) / 2.0, 0.0),
-                        egui::pos2((1.0 + w) / 2.0, 1.0),
-                    )
-                };
-                egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
-                    .uv(uv)
-                    .rounding(Rounding::ZERO)
-                    .paint_at(ui, rect);
-            }
-            None => {
-                ui.painter()
-                    .rect_filled(rect, Rounding::ZERO, CARD);
-            }
-        }
-    }
 
     pub(crate) fn open_detail(&mut self, dir: String) {
         self.detail_dir = Some(dir.clone());

@@ -31,8 +31,8 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 ## Preview
 
 <p>
-  <img src="docs/screenshots/home.jpg?v=4" alt="Play" width="49%">
-  <img src="docs/screenshots/browse-mods.jpg?v=4" alt="Browse mods" width="49%">
+  <img src="docs/screenshots/home.jpg?v=5" alt="Main menu" width="49%">
+  <img src="docs/screenshots/browse-mods.jpg?v=5" alt="Browse mods" width="49%">
 </p>
 
 <p>
@@ -42,18 +42,18 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 <p>
   <img src="docs/screenshots/shaders.jpg?v=4" alt="Shader packs" width="49%">
-  <img src="docs/screenshots/skins.jpg" alt="Skins" width="49%">
+  <img src="docs/screenshots/skins.jpg?v=5" alt="Skins" width="49%">
 </p>
 
 <p>
-  <img src="docs/screenshots/settings.jpg?v=4" alt="Settings" width="49%">
+  <img src="docs/screenshots/settings.jpg?v=5" alt="Settings" width="49%">
   <img src="docs/screenshots/settings-game.jpg" alt="Settings: game and Discord" width="49%">
 </p>
 
 ## Features
 
-- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts page, opened from the avatar in the sidebar. Offline accounts work in singleplayer and on offline-mode servers only.
-- **Skins:** preview and change your skin (classic or slim) and cape, and keep a library of skins to switch between. Found in the Skins tab on Home, with a 3D preview of your player. Needs a Microsoft account.
+- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts page, opened from the avatar in the top bar. Offline accounts work in singleplayer and on offline-mode servers only.
+- **Skins:** preview and change your skin (classic or slim) and cape, and keep a library of skins to switch between. Found on the Skins page, with a 3D preview of your player. Needs a Microsoft account.
 - **Versions:** Minecraft 1.21.11 and newer, including the latest releases.
 - **Loaders:** Fabric, Quilt, NeoForge and Forge, using the exact loader version a modpack requests.
 - **Instances:** every instance has its own folder, so two instances can share a version and loader. Per-instance Java path and memory overrides.
@@ -64,19 +64,19 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 - **Shader packs:** browse and install shader packs from Modrinth and CurseForge into an instance's `shaderpacks` folder.
 - **Packs tab:** enable, disable, reorder and remove resource packs, and list or remove shader packs, from the instance view.
 - **Worlds tab:** see each world's size and when it was last played, back it up to a zip, restore a backup or delete the world.
-- **Playtime:** tracked per instance and shown on the Play tab and the instance page.
+- **Playtime:** tracked per instance and shown on the instance page.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
 - **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. It can stay active after the launcher closes. Both options are in Settings.
-- **Play tab:** a banner for the selected installation, every installation as a card under it, and a bar with an installation selector and a large Play button. Open an installation's page with **Manage**.
+- **Main menu:** art from the selected installation fills the window, with a vignette and mouse parallax. Launch from under the title, and pick from a row of installations, last used first. Click a card to open its page.
 - **Launch animation:** a pixel-art black hole plays while the game starts, then pulls the launcher window in when the game window opens. It can be turned off in Settings.
 - **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
 - **Reliable downloads:** SHA-1 and size checks, retries, and clear error messages.
-- **Version art:** each Minecraft version gets its own cover art on the Play tab banner, the installation cards and the instance page.
+- **Version art:** each Minecraft version gets its own cover art behind the main menu, on the installation cards and the instance page.
 - **Updates:** checks GitHub Releases at startup and updates itself from the launcher.
 
 ## Design
 
-Dark and minimal, with square corners over a soft topographic glow, an adjustable accent colour and a pixel-art black hole as the brand mark. A left sidebar switches between Home, Browse, Accounts, Settings and Help, and Home has Play, Skins and Patch notes tabs.
+Dark and minimal, with square corners, full-window version art on the main menu, an adjustable accent colour and a pixel-art black hole as the brand mark. A top bar switches between Home, Browse, Skins, Patch notes, Settings and Help.
 
 ## CurseForge and cover art
 

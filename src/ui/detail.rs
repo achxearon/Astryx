@@ -1,6 +1,8 @@
 use super::*;
 use crate::export;
 
+const PROBLEM: Color32 = Color32::from_rgb(224, 92, 92);
+
 impl NebulaApp {
     // ----- Instance detail --------------------------------------------
 
@@ -503,11 +505,29 @@ impl NebulaApp {
                 {
                     self.start_update_check(ctx.clone());
                 }
+                if !self.updates.is_empty() {
+                    let label = format!("Update all ({})", self.updates.len());
+                    if ui.add(ghost_button(&label).min_size(Vec2::new(0.0, 30.0))).clicked() {
+                        self.start_update_all(ctx.clone());
+                    }
+                }
                 if self.checking_updates {
                     ui.spinner();
                 }
             });
         });
+        if !self.mod_problems.is_empty() {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!("{} problem(s) to fix before launching", self.mod_problems.len()))
+                    .color(PROBLEM)
+                    .size(13.0),
+            );
+            for problem in &self.mod_problems {
+                let color = if problem.fatal { PROBLEM } else { MUTED };
+                ui.label(RichText::new(format!("{}: {}", problem.file, problem.text)).color(color).size(12.5));
+            }
+        }
         ui.add_space(6.0);
 
         let mods = self.installed_mods.clone();
@@ -568,6 +588,17 @@ impl NebulaApp {
                     .find(|(project, _)| project == &entry.project_id)
                     .map(|(_, info)| info.version_number.clone());
 
+                let problem = self
+                    .mod_problems
+                    .iter()
+                    .filter(|p| p.file == entry.file)
+                    .max_by_key(|p| p.fatal)
+                    .cloned();
+                let highlight = match &problem {
+                    Some(p) if p.fatal => Some(PROBLEM),
+                    _ => update_number.as_ref().map(|_| accent()),
+                };
+
                 let hovered = ui.rect_contains_pointer(rect);
                 let lift = motion::hover_t(ctx, ui.id().with(("mod-card", &entry.file)), hovered);
                 let lift_mark = motion::mark(ui);
@@ -587,6 +618,11 @@ impl NebulaApp {
                     Rounding::ZERO,
                     Stroke::new(1.0_f32, lerp_color(BORDER, accent_dim(), lift)),
                 );
+
+                if let Some(color) = highlight {
+                    ui.painter().rect_filled(rect, Rounding::ZERO, color.gamma_multiply(0.12));
+                    ui.painter().rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0_f32, color));
+                }
 
                 // Icon
                 let icon_rect = Rect::from_min_size(
@@ -639,9 +675,14 @@ impl NebulaApp {
                 let sub_galley = fit_text(ui, &sub, 12.5, MUTED, text_w);
                 ui.painter()
                     .galley(egui::pos2(text_x, rect.top() + 42.0), sub_galley, MUTED);
-                if let Some(number) = &update_number {
-                    let g = fit_text(ui, &format!("new: {number}"), 12.0, accent(), text_w);
-                    ui.painter().galley(egui::pos2(text_x, rect.top() + 60.0), g, accent());
+                let note = match (&problem, &update_number) {
+                    (Some(p), _) => Some((p.text.clone(), if p.fatal { PROBLEM } else { MUTED })),
+                    (None, Some(number)) => Some((format!("Update: {number}"), accent())),
+                    _ => None,
+                };
+                if let Some((text, color)) = note {
+                    let g = fit_text(ui, &text, 12.0, color, text_w);
+                    ui.painter().galley(egui::pos2(text_x, rect.top() + 60.0), g, color);
                 }
 
                 // Bottom row: Remove (left), Update + toggle (right)

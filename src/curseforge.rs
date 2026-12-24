@@ -260,7 +260,7 @@ pub fn install_with_dependencies(
         let pid = format!("{ID_PREFIX}{id}");
         let pinned = if explicit { pick } else { None };
         if let Some(existing) = manifest.mods.iter_mut().find(|m| m.project_id == pid) {
-            if pinned.map_or(true, |p| p == existing.version_id) {
+            if pinned.map_or(true, |p| p == existing.version_id) && mods_dir.join(&existing.file).exists() {
                 if explicit {
                     existing.explicit = true;
                     promoted.push(pid.clone());

@@ -211,6 +211,8 @@ impl NebulaApp {
                 if self.rename_dir.as_deref() != Some(dir.as_str()) {
                     self.rename_dir = Some(dir.clone());
                     self.rename_text = inst.name.clone();
+                    self.inst_mc = inst.mc_version.clone();
+                    self.inst_loader = inst.loader.clone();
                     self.inst_java = meta
                         .as_ref()
                         .and_then(|m| m.java_path.as_deref())
@@ -272,6 +274,9 @@ impl NebulaApp {
                                 self.status = "Instance renamed.".to_string();
                             }
                         });
+                        ui.add_space(10.0);
+
+                        self.version_editor(ui, ctx, &inst);
                         ui.add_space(10.0);
 
                         ui.label(RichText::new("Launch overrides").color(MUTED).size(11.0).strong());
@@ -480,6 +485,93 @@ impl NebulaApp {
             if let Some(path) = &instance_path {
                 open_path(path);
             }
+        }
+    }
+
+    /// Changes the Minecraft version and loader of an existing instance. The
+    /// new files are downloaded on the next launch.
+    fn version_editor(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, inst: &instance::InstanceSummary) {
+        ui.label(RichText::new("Version and loader").color(MUTED).size(11.0).strong());
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Minecraft").color(MUTED).size(13.0));
+            egui::ComboBox::from_id_salt("inst-mc")
+                .selected_text(self.inst_mc.clone())
+                .width(140.0)
+                .show_ui(ui, |ui| {
+                    for entry in &self.versions {
+                        ui.selectable_value(&mut self.inst_mc, entry.id.clone(), &entry.id);
+                    }
+                });
+            if self.versions.is_empty()
+                && !self.loading_versions
+                && ui.add(ghost_button("Load versions").small()).clicked()
+            {
+                self.start_refresh(ctx.clone());
+            }
+            ui.label(RichText::new("Loader").color(MUTED).size(13.0));
+            egui::ComboBox::from_id_salt("inst-loader")
+                .selected_text(self.inst_loader.clone())
+                .width(120.0)
+                .show_ui(ui, |ui| {
+                    for name in &self.loaders {
+                        ui.selectable_value(&mut self.inst_loader, name.clone(), name);
+                    }
+                });
+            let changed = self.inst_mc != inst.mc_version || self.inst_loader != inst.loader;
+            let idle = !self.is_any_launch_active() && playtime::running_instance(&inst.dir).is_none();
+            if ui
+                .add_enabled(changed && idle, primary_button("Change").small())
+                .clicked()
+            {
+                self.change_version(ctx, inst);
+            }
+        });
+        ui.small("Duplicate the instance first: worlds opened in another version may not load again.");
+    }
+
+    fn change_version(&mut self, ctx: &egui::Context, inst: &instance::InstanceSummary) {
+        let Ok(path) = launch::instance_dir(&inst.dir) else {
+            return;
+        };
+        let mut meta = instance::load(&path).unwrap_or(instance::InstanceMeta {
+            name: inst.name.clone(),
+            mc_version: inst.mc_version.clone(),
+            loader: inst.loader.clone(),
+            loader_version: inst.loader_version.clone(),
+            modpack: inst.modpack.clone(),
+            version_url: inst.version_url.clone(),
+            java_path: inst.java_path.clone(),
+            memory_mb: inst.memory_mb,
+            notes: inst.notes.clone(),
+            jvm_args: inst.jvm_args.clone(),
+            width: inst.width,
+            height: inst.height,
+            fullscreen: inst.fullscreen,
+        });
+        if meta.mc_version != self.inst_mc {
+            // An empty address makes the launch look the version up again.
+            meta.version_url = self
+                .versions
+                .iter()
+                .find(|v| v.id == self.inst_mc)
+                .map(|v| v.url.clone())
+                .unwrap_or_default();
+        }
+        meta.mc_version = self.inst_mc.clone();
+        meta.loader = self.inst_loader.clone();
+        // Picks the current stable loader build on the next launch.
+        meta.loader_version = String::new();
+        if let Err(e) = instance::save(&path, &meta) {
+            self.status = format!("Could not change the version: {e:#}");
+            return;
+        }
+        self.instances = scan_instances();
+        self.refresh_mods();
+        self.status = format!("Changed to {} {}.", meta.loader, meta.mc_version);
+        if meta.loader != "Vanilla" && !self.installed_mods.is_empty() {
+            self.detail_tab = DetailTab::Mods;
+            self.start_update_check(ctx.clone());
         }
     }
 

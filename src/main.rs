@@ -260,6 +260,8 @@ struct NebulaApp {
     checking_updates: bool,
     mod_problems: Vec<modcheck::Problem>,
     mods_checked: f64,
+    inst_mc: String,
+    inst_loader: String,
     mods_stamp: Option<(std::path::PathBuf, std::time::SystemTime)>,
 
     loaders: Vec<String>,
@@ -504,6 +506,8 @@ impl NebulaApp {
             checking_updates: false,
             mod_problems: Vec::new(),
             mods_checked: 0.0,
+            inst_mc: String::new(),
+            inst_loader: String::new(),
             mods_stamp: None,
             loaders: vec![
                 "Vanilla".into(),

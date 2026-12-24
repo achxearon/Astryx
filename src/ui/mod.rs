@@ -209,6 +209,25 @@ fn trash_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
         .on_hover_text(tip)
 }
 
+/// Two opposing arrows: pick another version.
+fn versions_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
+    let color = if resp.hovered() { TEXT } else { MUTED };
+    let stroke = Stroke::new(1.5_f32, color);
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let painter = ui.painter();
+    let line = |a: egui::Pos2, b: egui::Pos2| painter.line_segment([a, b], stroke);
+    line(at(-7.0, -3.0), at(7.0, -3.0));
+    line(at(3.0, -7.0), at(7.0, -3.0));
+    line(at(3.0, 1.0), at(7.0, -3.0));
+    line(at(-7.0, 4.0), at(7.0, 4.0));
+    line(at(-3.0, 0.0), at(-7.0, 4.0));
+    line(at(-3.0, 8.0), at(-7.0, 4.0));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+}
+
 fn update_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
     let color = if resp.hovered() { TEXT } else { accent() };

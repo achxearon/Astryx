@@ -130,8 +130,9 @@ pub fn search(
     game_version: &str,
     loader: &str,
     limit: u32,
+    offset: u32,
 ) -> Result<Vec<ProjectHit>> {
-    search_class(key, CLASS_MODS, query, game_version, loader, limit)
+    search_class(key, CLASS_MODS, query, game_version, loader, limit, offset)
 }
 
 fn pack_class(kind: modrinth::PackKind) -> u32 {
@@ -148,8 +149,9 @@ pub fn search_packs(
     query: &str,
     game_version: &str,
     limit: u32,
+    offset: u32,
 ) -> Result<Vec<ProjectHit>> {
-    search_class(key, pack_class(kind), query, game_version, "Vanilla", limit)
+    search_class(key, pack_class(kind), query, game_version, "Vanilla", limit, offset)
 }
 
 fn search_class(
@@ -159,6 +161,7 @@ fn search_class(
     game_version: &str,
     loader: &str,
     limit: u32,
+    offset: u32,
 ) -> Result<Vec<ProjectHit>> {
     let client = client(key)?;
     let mut q: Vec<(&str, String)> = vec![
@@ -169,6 +172,7 @@ fn search_class(
         ("sortField", "2".to_string()),
         ("sortOrder", "desc".to_string()),
         ("pageSize", limit.to_string()),
+        ("index", offset.to_string()),
     ];
     if let Some(t) = loader_type(loader) {
         q.push(("modLoaderType", t.to_string()));

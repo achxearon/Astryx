@@ -250,9 +250,8 @@ impl NebulaApp {
         ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
 
         let group = format!(
-            "{}-{}-{}",
+            "{}-{}",
             modpacks,
-            results.len(),
             results.first().map(|h| h.project_id.as_str()).unwrap_or("")
         );
         for (row_i, row) in results.chunks(cols).enumerate() {
@@ -387,6 +386,18 @@ impl NebulaApp {
                     ui.set_opacity(base_opacity);
                 }
             });
+        }
+        // Load the next page shortly before the end scrolls into view.
+        if self.mod_more {
+            if self.mod_searching {
+                ui.vertical_centered(|ui| ui.spinner());
+            } else if self.mod_failed {
+                if ui.add(ghost_button("Load more")).clicked() {
+                    self.start_mod_more(ctx.clone());
+                }
+            } else if ui.cursor().top() < ui.clip_rect().bottom() + side * 2.0 {
+                self.start_mod_more(ctx.clone());
+            }
         }
         if let Some(hit) = open {
             self.open_project(hit, ctx);

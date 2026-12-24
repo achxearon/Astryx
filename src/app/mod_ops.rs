@@ -1,7 +1,19 @@
 use crate::*;
 
+/// Results per Browse request; CurseForge allows at most 50.
+pub(crate) const PAGE_SIZE: u32 = 48;
+
 impl NebulaApp {
     pub(crate) fn start_mod_search(&mut self, ctx: egui::Context) {
+        self.fetch_mods(0, ctx);
+    }
+
+    /// Fetches the next page of the current results.
+    pub(crate) fn start_mod_more(&mut self, ctx: egui::Context) {
+        self.fetch_mods(self.mod_offset, ctx);
+    }
+
+    fn fetch_mods(&mut self, offset: u32, ctx: egui::Context) {
         let modpacks = self.browse_modpacks;
         // Modpacks make their own instance, so no target is needed.
         let (version, loader) = match self.mods_target() {
@@ -21,6 +33,8 @@ impl NebulaApp {
         }
         let packs = self.browse_packs;
         self.mod_searching = true;
+        self.mod_requested = offset;
+        self.mod_failed = false;
         self.status = format!(
             "Searching {}...",
             if modpacks { "modpacks" } else { packs.map_or("mods", |k| k.plural()) }
@@ -29,11 +43,11 @@ impl NebulaApp {
         self.mod_rx = Some(rx);
         thread::spawn(move || {
             let res = match (packs, use_cf) {
-                _ if modpacks => modrinth::search_modpacks(&query, 20),
-                (Some(kind), true) => curseforge::search_packs(kind, &cf_key, &query, &version, 20),
-                (Some(kind), false) => modrinth::search_packs(kind, &query, &version, 20),
-                (None, true) => curseforge::search(&cf_key, &query, &version, &loader, 20),
-                (None, false) => modrinth::search(&query, &version, &loader, 20),
+                _ if modpacks => modrinth::search_modpacks(&query, PAGE_SIZE, offset),
+                (Some(kind), true) => curseforge::search_packs(kind, &cf_key, &query, &version, PAGE_SIZE, offset),
+                (Some(kind), false) => modrinth::search_packs(kind, &query, &version, PAGE_SIZE, offset),
+                (None, true) => curseforge::search(&cf_key, &query, &version, &loader, PAGE_SIZE, offset),
+                (None, false) => modrinth::search(&query, &version, &loader, PAGE_SIZE, offset),
             };
             let _ = tx.send(res);
             ctx.request_repaint();

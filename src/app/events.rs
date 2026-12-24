@@ -49,15 +49,32 @@ impl NebulaApp {
                 self.mod_rx = None;
                 match res {
                     Ok(hits) => {
+                        let offset = self.mod_requested;
+                        // A later page is stale once the list was cleared or replaced.
+                        if offset == 0 || (offset == self.mod_offset && !self.mod_results.is_empty()) {
+                            let full = hits.len() as u32 == crate::app::mod_ops::PAGE_SIZE;
+                            if offset == 0 {
+                                self.mod_results.clear();
+                            }
+                            self.mod_offset = offset + hits.len() as u32;
+                            // Neither site serves results past 10,000.
+                            self.mod_more = full && self.mod_offset + crate::app::mod_ops::PAGE_SIZE <= 10_000;
+                            let mut seen: std::collections::HashSet<String> =
+                                self.mod_results.iter().map(|h| h.project_id.clone()).collect();
+                            self.mod_results
+                                .extend(hits.into_iter().filter(|h| seen.insert(h.project_id.clone())));
+                        }
                         if self.page == Page::Mods {
                             let noun = if self.browse_modpacks { "modpacks" } else { self.browse_packs.map_or("mods", |k| k.plural()) };
-                            self.status = format!("Found {} {noun}.", hits.len());
+                            self.status = format!("Showing {} {noun}.", self.mod_results.len());
                         } else {
                             self.status.clear();
                         }
-                        self.mod_results = hits;
                     }
-                    Err(e) => self.status = format!("Mod search error: {e:#}"),
+                    Err(e) => {
+                        self.mod_failed = self.mod_requested > 0;
+                        self.status = format!("Mod search error: {e:#}");
+                    }
                 }
             }
         }

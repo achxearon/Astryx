@@ -184,18 +184,19 @@ pub fn search(
     game_version: &str,
     loader: &str,
     limit: u32,
+    offset: u32,
 ) -> Result<Vec<ProjectHit>> {
-    search_type("mod", query, Some(game_version), loader_facet(loader), limit)
+    search_type("mod", query, Some(game_version), loader_facet(loader), limit, offset)
 }
 
 /// Modpacks carry their own Minecraft version and loader, so no filter applies.
-pub fn search_modpacks(query: &str, limit: u32) -> Result<Vec<ProjectHit>> {
-    search_type("modpack", query, None, None, limit)
+pub fn search_modpacks(query: &str, limit: u32, offset: u32) -> Result<Vec<ProjectHit>> {
+    search_type("modpack", query, None, None, limit, offset)
 }
 
 /// Packs are not tied to a loader, so Vanilla instances can use them too.
-pub fn search_packs(kind: PackKind, query: &str, game_version: &str, limit: u32) -> Result<Vec<ProjectHit>> {
-    search_type(kind.project_type(), query, Some(game_version), None, limit)
+pub fn search_packs(kind: PackKind, query: &str, game_version: &str, limit: u32, offset: u32) -> Result<Vec<ProjectHit>> {
+    search_type(kind.project_type(), query, Some(game_version), None, limit, offset)
 }
 
 fn search_type(
@@ -204,6 +205,7 @@ fn search_type(
     game_version: Option<&str>,
     loader_facet: Option<Value>,
     limit: u32,
+    offset: u32,
 ) -> Result<Vec<ProjectHit>> {
     let mut facets = vec![json!([format!("project_type:{project_type}")])];
     if let Some(game_version) = game_version {
@@ -221,6 +223,7 @@ fn search_type(
             ("query", query),
             ("facets", facets.as_str()),
             ("limit", limit.as_str()),
+            ("offset", offset.to_string().as_str()),
             // With no search text, list the most downloaded projects.
             ("index", if query.is_empty() { "downloads" } else { "relevance" }),
         ])

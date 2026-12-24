@@ -266,10 +266,16 @@ impl NebulaApp {
                         .iter()
                         .any(|m| !m.project_id.is_empty() && m.project_id == hit.project_id);
                     let (rect, card) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+                    // Only the first page slides in. It is tracked off screen too,
+                    // so scrolling back does not replay it.
+                    let (alpha, dy) = if row_i * cols + c < crate::app::mod_ops::PAGE_SIZE as usize {
+                        motion::enter(ctx, "mods", &group, &hit.project_id, row_i + c)
+                    } else {
+                        (1.0, 0.0)
+                    };
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
-                    let (alpha, dy) = motion::enter(ctx, "mods", &group, &hit.project_id, row_i + c);
                     let rect = rect.translate(Vec2::new(0.0, dy));
                     let base_opacity = ui.opacity();
                     ui.set_opacity(base_opacity * alpha);

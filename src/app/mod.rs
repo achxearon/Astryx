@@ -3,5 +3,5 @@
 mod accounts;
 mod events;
 mod launches;
-mod mod_ops;
+pub(crate) mod mod_ops;
 mod panels;

@@ -817,15 +817,10 @@ impl NebulaApp {
                 if !local {
                     let change_rect = Rect::from_min_size(
                         egui::pos2(remove_rect.left() + 34.0, bottom - 22.0),
-                        Vec2::new(80.0, 22.0),
+                        Vec2::new(24.0, 22.0),
                     );
                     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(change_rect), |ui| {
-                        let text = RichText::new("Versions").color(accent()).size(12.5);
-                        if ui
-                            .add(egui::Label::new(text).sense(Sense::click()))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
+                        if versions_button(ui, "Change version").clicked() {
                             versions = Some((entry.project_id.clone(), title.clone()));
                         }
                     });

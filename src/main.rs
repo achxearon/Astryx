@@ -13,6 +13,7 @@ mod java;
 mod launch;
 mod loader;
 mod logs;
+mod modcheck;
 mod modicons;
 mod modpack;
 mod modrinth;
@@ -257,6 +258,9 @@ struct NebulaApp {
     browse_modpacks: bool,
     updates: Vec<(String, modrinth::UpdateInfo)>,
     checking_updates: bool,
+    mod_problems: Vec<modcheck::Problem>,
+    mods_checked: f64,
+    mods_stamp: Option<(std::path::PathBuf, std::time::SystemTime)>,
 
     loaders: Vec<String>,
     selected_loader: usize,
@@ -498,6 +502,9 @@ impl NebulaApp {
             browse_modpacks: false,
             updates: Vec::new(),
             checking_updates: false,
+            mod_problems: Vec::new(),
+            mods_checked: 0.0,
+            mods_stamp: None,
             loaders: vec![
                 "Vanilla".into(),
                 "Fabric".into(),
@@ -629,6 +636,44 @@ impl NebulaApp {
             .unwrap_or_default();
     }
 
+    /// Reloads the mod list when the mods folder changes on disk.
+    fn watch_mods_folder(&mut self, ctx: &egui::Context) {
+        if !matches!(self.page, Page::Mods | Page::Instance) {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        // Installs refresh the list themselves when they finish.
+        if self.active_launches.iter().any(|l| !l.done) {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if now - self.mods_checked < 1.0 {
+            return;
+        }
+        self.mods_checked = now;
+        let stamp = self
+            .mods_target()
+            .and_then(|(dir, _, _)| launch::instance_dir(&dir).ok())
+            .and_then(|path| {
+                let modified = std::fs::metadata(path.join("mods")).ok()?.modified().ok()?;
+                Some((path, modified))
+            });
+        if stamp != self.mods_stamp {
+            self.mods_stamp = stamp;
+            let pending = std::mem::take(&mut self.updates);
+            self.refresh_mods();
+            let installed = &self.installed_mods;
+            self.updates = pending
+                .into_iter()
+                .filter(|(project, info)| {
+                    installed
+                        .iter()
+                        .any(|m| &m.project_id == project && m.version_id != info.version_id)
+                })
+                .collect();
+        }
+    }
+
     fn refresh_mods(&mut self) {
         self.installed_mods = match self.mods_target() {
             Some((dir, _, _)) => launch::instance_dir(&dir)
@@ -637,6 +682,12 @@ impl NebulaApp {
             None => Vec::new(),
         };
         let target = self.mods_target();
+        self.mod_problems = match &target {
+            Some((dir, version, loader)) if loader == "Fabric" || loader == "Quilt" => launch::instance_dir(dir)
+                .map(|path| modcheck::check(&path, version))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let packs = |kind| match &target {
             Some((dir, _, _)) => launch::instance_dir(dir)
                 .map(|path| modrinth::load_pack_manifest(kind, &path).mods)
@@ -729,6 +780,7 @@ impl eframe::App for NebulaApp {
         }
 
         self.poll_receivers(ctx);
+        self.watch_mods_folder(ctx);
         if playtime::take_dirty() {
             self.instances = scan_instances();
         }

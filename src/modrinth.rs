@@ -482,9 +482,39 @@ fn save_manifest(instance: &Path, manifest: &ModManifest) -> Result<()> {
     fs::write(manifest_path(instance), text).context("failed to write mod manifest")
 }
 
+/// Matches the manifest to the mods folder, so jars deleted or renamed
+/// outside the launcher do not linger.
+fn sync_manifest(instance: &Path) -> ModManifest {
+    let _guard = manifest_guard();
+    let mut manifest = load_manifest(instance);
+    let dir = instance.join("mods");
+    let mut changed = false;
+    manifest.mods.retain_mut(|m| {
+        // Keep the entry when the file system cannot be read.
+        if dir.join(&m.file).try_exists().unwrap_or(true) {
+            return true;
+        }
+        changed = true;
+        let other = match m.file.strip_suffix(".disabled") {
+            Some(enabled) => enabled.to_string(),
+            None => format!("{}.disabled", m.file),
+        };
+        let renamed = dir.join(&other).exists();
+        if renamed {
+            m.file = other;
+        }
+        renamed
+    });
+    if changed {
+        // A failed write only means the next refresh repeats the work.
+        let _ = save_manifest(instance, &manifest);
+    }
+    manifest
+}
+
 /// Manifest entries plus any jars dropped in manually.
 pub fn installed_entries(instance: &Path) -> Vec<ModEntry> {
-    let mut manifest = load_manifest(instance);
+    let mut manifest = sync_manifest(instance);
     let known: HashSet<String> = manifest.mods.iter().map(|m| m.file.clone()).collect();
     if let Ok(entries) = fs::read_dir(instance.join("mods")) {
         for entry in entries.filter_map(|e| e.ok()) {
@@ -583,7 +613,7 @@ pub fn install_with_dependencies(
         if manifest
             .mods
             .iter()
-            .any(|m| m.project_id == pid && m.version_id == version.id)
+            .any(|m| m.project_id == pid && m.version_id == version.id && mods_dir.join(&m.file).exists())
         {
             // Already installed; keep it marked as explicit if requested, then walk deps.
             if explicit {
@@ -611,6 +641,7 @@ pub fn install_with_dependencies(
             return Err(e);
         }
 
+        let mut file_name = file.filename.clone();
         if let Some(old) = manifest.mods.iter().position(|m| m.project_id == pid) {
             let old_entry = manifest.mods.remove(old);
             if old_entry.file != file.filename {
@@ -623,13 +654,20 @@ pub fn install_with_dependencies(
             if old_entry.explicit {
                 explicit = true;
             }
+            // An update leaves a disabled mod disabled.
+            if old_entry.file.ends_with(".disabled") {
+                let off = format!("{file_name}.disabled");
+                fs::rename(mods_dir.join(&file_name), mods_dir.join(&off))
+                    .with_context(|| format!("failed to disable {file_name}"))?;
+                file_name = off;
+            }
         }
 
         let entry = ModEntry {
             project_id: pid.clone(),
             version_id: version.id.clone(),
             version_number: version.version_number.clone(),
-            file: file.filename.clone(),
+            file: file_name,
             name: display_name,
             explicit,
         };
@@ -674,7 +712,6 @@ pub fn check_updates(
     for entry in entries {
         if entry.project_id.is_empty()
             || entry.project_id.starts_with(crate::curseforge::ID_PREFIX)
-            || !entry.explicit
         {
             continue;
         }

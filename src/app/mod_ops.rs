@@ -143,7 +143,10 @@ impl NebulaApp {
             return;
         }
         let entries = self.installed_mods.clone();
-        if entries.iter().all(|m| m.project_id.is_empty() || !m.explicit) {
+        if entries
+            .iter()
+            .all(|m| m.project_id.is_empty() || m.project_id.starts_with(curseforge::ID_PREFIX))
+        {
             self.status = "No Modrinth mods to check.".to_string();
             return;
         }
@@ -155,6 +158,76 @@ impl NebulaApp {
         thread::spawn(move || {
             let res = modrinth::check_updates(&entries, &version, &loader, &progress);
             let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Installs every pending update, one after another, as a single task.
+    pub(crate) fn start_update_all(&mut self, ctx: egui::Context) {
+        let Some((instance, version, loader)) = self.mods_target() else {
+            return;
+        };
+        let Ok(instance) = launch::instance_dir(&instance) else {
+            return;
+        };
+        let targets: Vec<(String, String)> = self
+            .installed_mods
+            .iter()
+            .filter(|m| self.updates.iter().any(|(project, _)| project == &m.project_id))
+            .map(|m| (m.project_id.clone(), m.name.clone()))
+            .collect();
+        let name = "Update mods".to_string();
+        if targets.is_empty()
+            || self
+                .active_launches
+                .iter()
+                .any(|l| !l.done && l.name == name && l.mc_version == version)
+        {
+            return;
+        }
+        let id = self.next_launch_id;
+        self.next_launch_id += 1;
+        let progress = Arc::new(Mutex::new(String::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.active_launches.push(ActiveLaunch {
+            id,
+            name,
+            mc_version: version.clone(),
+            kind: LaunchKind::Install,
+            status: "Updating mods...".to_string(),
+            progress: String::new(),
+            failed: None,
+            cancelled: false,
+            done: false,
+            cancel: cancel.clone(),
+            child: Arc::new(Mutex::new(None)),
+            live: progress.clone(),
+        });
+        let tx = self.launch_sender();
+        ctx.request_repaint();
+        thread::spawn(move || {
+            modrinth::watch_cancel(cancel);
+            let mut done = Vec::new();
+            let mut failed = Vec::new();
+            for (project, title) in targets {
+                if modrinth::cancel_requested() {
+                    break;
+                }
+                match modrinth::install_with_dependencies(
+                    &project, &title, &version, &loader, &instance, &progress, None,
+                ) {
+                    Ok(_) => done.push(title),
+                    Err(e) => failed.push(format!("{title}: {e:#}")),
+                }
+            }
+            let res = if modrinth::cancel_requested() {
+                Ok("Cancelled.".to_string())
+            } else if failed.is_empty() {
+                Ok(format!("Mods installed: {}", done.join(", ")))
+            } else {
+                Err(anyhow::anyhow!(failed.join("; ")))
+            };
+            let _ = tx.send((id, LaunchEvent::Done(res)));
             ctx.request_repaint();
         });
     }

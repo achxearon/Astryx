@@ -15,6 +15,8 @@ pub(crate) struct ProjectView {
     /// Versions tab: also list versions that do not match the target instance.
     all_versions: bool,
     fresh: bool,
+    /// Page to return to on Back, when not opened from Browse.
+    back: Option<Page>,
 }
 
 fn chips(ui: &mut egui::Ui, items: &[String]) {
@@ -53,6 +55,28 @@ fn muted(ui: &mut egui::Ui, text: &str) {
 }
 
 impl NebulaApp {
+    /// Opens the Versions tab of an installed mod from the instance page.
+    pub(crate) fn open_mod_versions(&mut self, project_id: String, title: String, ctx: &egui::Context) {
+        let hit = modrinth::ProjectHit {
+            project_id,
+            slug: String::new(),
+            title,
+            description: String::new(),
+            downloads: 0,
+            icon_url: None,
+        };
+        self.mods_instance = self.detail_dir.clone();
+        self.browse_packs = None;
+        self.browse_modpacks = false;
+        self.open_project(hit, ctx);
+        if let Some(view) = &mut self.project_view {
+            // Clamped to the last tab, which is Versions.
+            view.tab = usize::MAX;
+            view.back = Some(Page::Instance);
+        }
+        self.page = Page::Mods;
+    }
+
     pub(crate) fn open_project(&mut self, hit: modrinth::ProjectHit, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         let id = hit.project_id.clone();
@@ -75,6 +99,7 @@ impl NebulaApp {
             tab: 0,
             all_versions: false,
             fresh: true,
+            back: None,
         });
     }
 
@@ -276,6 +301,8 @@ impl NebulaApp {
         view.page = page;
         if !close {
             self.project_view = Some(view);
+        } else if let Some(page) = view.back {
+            self.page = page;
         }
     }
 

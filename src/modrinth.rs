@@ -701,6 +701,49 @@ fn enqueue_dependencies(
     }
 }
 
+/// Matches jars added by hand to Modrinth by their SHA-1 and records them in
+/// the manifest, so they can be updated like any other mod.
+pub fn identify_local(instance: &Path) -> Result<()> {
+    let hashes: Vec<(String, ModEntry)> = installed_entries(instance)
+        .into_iter()
+        .filter(|m| m.project_id.is_empty())
+        .filter_map(|m| Some((crate::modicons::sha1_file(&instance.join("mods").join(&m.file))?, m)))
+        .collect();
+    if hashes.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<&str> = hashes.iter().map(|(hash, _)| hash.as_str()).collect();
+    let found: Value = client()?
+        .post("https://api.modrinth.com/v2/version_files")
+        .json(&json!({ "hashes": keys, "algorithm": "sha1" }))
+        .send()
+        .context("could not reach Modrinth")?
+        .error_for_status()
+        .context("Modrinth rejected the file lookup")?
+        .json()
+        .context("unreadable file lookup")?;
+    let mut entries = Vec::new();
+    for (hash, mut entry) in hashes {
+        let version = &found[&hash];
+        let (Some(project), Some(id)) = (version["project_id"].as_str(), version["id"].as_str()) else {
+            continue;
+        };
+        // A second copy of the same project stays a local file.
+        if entries.iter().any(|e: &ModEntry| e.project_id == project)
+            || load_manifest(instance).mods.iter().any(|e| e.project_id == project)
+        {
+            continue;
+        }
+        entry.project_id = project.to_string();
+        entry.version_id = id.to_string();
+        entry.version_number = version["version_number"].as_str().unwrap_or_default().to_string();
+        entry.name = project_title(&client()?, project).unwrap_or_else(|| entry.file.clone());
+        entry.explicit = true;
+        entries.push(entry);
+    }
+    commit_entries(instance, &entries, &[])
+}
+
 /// Returns (project id, latest update) for installed mods that have newer versions.
 pub fn check_updates(
     entries: &[ModEntry],

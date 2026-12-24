@@ -517,16 +517,14 @@ impl NebulaApp {
             });
         });
         if !self.mod_problems.is_empty() {
-            ui.add_space(4.0);
+            let mut files: Vec<&str> = self.mod_problems.iter().map(|p| p.file.as_str()).collect();
+            files.sort_unstable();
+            files.dedup();
             ui.label(
-                RichText::new(format!("{} problem(s) to fix before launching", self.mod_problems.len()))
+                RichText::new(format!("{} mod(s) need fixing before launching", files.len()))
                     .color(PROBLEM)
                     .size(13.0),
             );
-            for problem in &self.mod_problems {
-                let color = if problem.fatal { PROBLEM } else { MUTED };
-                ui.label(RichText::new(format!("{}: {}", problem.file, problem.text)).color(color).size(12.5));
-            }
         }
         ui.add_space(6.0);
 
@@ -534,6 +532,7 @@ impl NebulaApp {
         let mut toggle_req: Option<(String, bool)> = None;
         let mut remove: Option<String> = None;
         let mut update: Option<(String, String)> = None;
+        let mut versions: Option<(String, String)> = None;
         let gap = 14.0;
         let card_h = 132.0;
         let min_w = 250.0;
@@ -675,14 +674,32 @@ impl NebulaApp {
                 let sub_galley = fit_text(ui, &sub, 12.5, MUTED, text_w);
                 ui.painter()
                     .galley(egui::pos2(text_x, rect.top() + 42.0), sub_galley, MUTED);
-                let note = match (&problem, &update_number) {
-                    (Some(p), _) => Some((p.text.clone(), if p.fatal { PROBLEM } else { MUTED })),
-                    (None, Some(number)) => Some((format!("Update: {number}"), accent())),
-                    _ => None,
-                };
-                if let Some((text, color)) = note {
+                let mut notes = Vec::new();
+                if let Some(p) = &problem {
+                    let text = match p.text.strip_prefix("Needs minecraft ") {
+                        Some(rest) => format!("For Minecraft {}", rest.split(" (have").next().unwrap_or(rest)),
+                        None => p.text.clone(),
+                    };
+                    notes.push((text, if p.fatal { PROBLEM } else { MUTED }));
+                }
+                if let Some(number) = &update_number {
+                    notes.push((format!("Update: {number}"), accent()));
+                }
+                for (i, (text, color)) in notes.into_iter().enumerate() {
                     let g = fit_text(ui, &text, 12.0, color, text_w);
-                    ui.painter().galley(egui::pos2(text_x, rect.top() + 60.0), g, color);
+                    let y = rect.top() + 60.0 + 16.0 * i as f32;
+                    ui.painter().galley(egui::pos2(text_x, y), g, color);
+                }
+                if problem.is_some() {
+                    let all: Vec<&str> = self
+                        .mod_problems
+                        .iter()
+                        .filter(|p| p.file == entry.file)
+                        .map(|p| p.text.as_str())
+                        .collect();
+                    let area = Rect::from_min_max(rect.min, egui::pos2(rect.right(), rect.top() + 90.0));
+                    ui.interact(area, ui.id().with(("mod-problem", &entry.file)), Sense::hover())
+                        .on_hover_text(all.join("\n"));
                 }
 
                 // Bottom row: Remove (left), Update + toggle (right)
@@ -705,6 +722,22 @@ impl NebulaApp {
                         remove = Some(entry.file.clone());
                     }
                 });
+                if !local {
+                    let change_rect = Rect::from_min_size(
+                        egui::pos2(remove_rect.left() + 34.0, bottom - 22.0),
+                        Vec2::new(80.0, 22.0),
+                    );
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(change_rect), |ui| {
+                        let text = RichText::new("Versions").color(accent()).size(12.5);
+                        if ui
+                            .add(egui::Label::new(text).sense(Sense::click()))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            versions = Some((entry.project_id.clone(), title.clone()));
+                        }
+                    });
+                }
                 if update_number.is_some() {
                     let update_rect = Rect::from_min_size(
                         egui::pos2(toggle_rect.left() - 10.0 - 24.0, bottom - 22.0),
@@ -732,6 +765,9 @@ impl NebulaApp {
         }
         if let Some(file) = remove {
             self.remove_mod(&file);
+        }
+        if let Some((project_id, name)) = versions {
+            self.open_mod_versions(project_id, name, ctx);
         }
         if let Some((project_id, name)) = update {
             // An installed mod is never a pack, whatever Browse last showed.

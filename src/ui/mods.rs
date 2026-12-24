@@ -82,8 +82,11 @@ impl NebulaApp {
                     }
                 }
             }
+            // Painted inside the search box: a widget after the tabs would widen
+            // the page, resizing every card and jumping the scroll position.
             if self.mod_searching {
-                ui.spinner();
+                let right = response.rect.right_center() - Vec2::new(18.0, 0.0);
+                egui::Spinner::new().paint_at(ui, Rect::from_center_size(right, Vec2::splat(18.0)));
             }
         });
         if search && (target.is_some() || modpacks) {

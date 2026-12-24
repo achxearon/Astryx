@@ -142,12 +142,10 @@ impl NebulaApp {
         if self.checking_updates {
             return;
         }
-        let entries = self.installed_mods.clone();
-        if entries
-            .iter()
-            .all(|m| m.project_id.is_empty() || m.project_id.starts_with(curseforge::ID_PREFIX))
-        {
-            self.status = "No Modrinth mods to check.".to_string();
+        let Some(instance) = self.mods_target().and_then(|(dir, _, _)| launch::instance_dir(&dir).ok()) else {
+            return;
+        };
+        if self.installed_mods.is_empty() {
             return;
         }
         self.checking_updates = true;
@@ -156,7 +154,10 @@ impl NebulaApp {
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
         thread::spawn(move || {
-            let res = modrinth::check_updates(&entries, &version, &loader, &progress);
+            let res = modrinth::identify_local(&instance).and_then(|()| {
+                let entries = modrinth::installed_entries(&instance);
+                modrinth::check_updates(&entries, &version, &loader, &progress)
+            });
             let _ = tx.send(res);
             ctx.request_repaint();
         });

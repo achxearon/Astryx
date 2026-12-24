@@ -72,6 +72,8 @@ impl NebulaApp {
                         } else {
                             format!("{} mod update(s) available.", updates.len())
                         };
+                        // Picks up mods the check has just identified.
+                        self.refresh_mods();
                         self.updates = updates;
                     }
                     Err(e) => self.status = format!("Update check error: {e:#}"),

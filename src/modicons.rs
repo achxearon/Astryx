@@ -210,7 +210,7 @@ fn fetch_icon(url: &str) -> Option<egui::ColorImage> {
     decode_icon(&bytes)
 }
 
-fn sha1_file(path: &Path) -> Option<String> {
+pub(crate) fn sha1_file(path: &Path) -> Option<String> {
     use sha1::{Digest, Sha1};
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = Sha1::new();

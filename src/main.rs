@@ -71,7 +71,7 @@ fn lighten(c: Color32, by: u8) -> Color32 {
 }
 const BG: Color32 = Color32::from_rgb(8, 8, 10);
 const PANEL: Color32 = Color32::from_rgb(15, 15, 19);
-const CARD: Color32 = Color32::from_rgba_premultiplied(22, 22, 28, 225);
+const CARD: Color32 = Color32::from_rgba_premultiplied(12, 12, 17, 178);
 const CARD_HI: Color32 = Color32::from_rgba_premultiplied(36, 36, 45, 235);
 const BORDER: Color32 = Color32::from_rgb(40, 40, 48);
 const BORDER_HI: Color32 = Color32::from_rgb(66, 66, 78);
@@ -145,7 +145,7 @@ fn setup_style(ctx: &egui::Context) {
 
     visuals.override_text_color = Some(TEXT);
     visuals.panel_fill = BG;
-    visuals.window_fill = CARD;
+    visuals.window_fill = PANEL;
     visuals.extreme_bg_color = CARD;
     visuals.faint_bg_color = CARD;
     visuals.selection.bg_fill = accent_dim();
@@ -825,9 +825,7 @@ impl eframe::App for NebulaApp {
 
         let previous_page = self.page;
 
-        if self.page == Page::Home {
-            self.paint_home_art(ctx);
-        }
+        self.paint_home_art(ctx);
         self.bottom_bar(ctx);
         self.top_bar(ctx);
         self.launch_panel(ctx);

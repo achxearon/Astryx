@@ -27,7 +27,7 @@ impl NebulaApp {
             Page::Instance | Page::New => Page::Home,
             other => other,
         };
-        let fill = if self.page == Page::Home { Color32::from_black_alpha(110) } else { PANEL };
+        let fill = Color32::from_black_alpha(110);
         let mut go = None;
         egui::TopBottomPanel::top("topbar")
             .exact_height(HEIGHT)

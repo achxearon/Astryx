@@ -163,6 +163,7 @@ impl NebulaApp {
         }
 
         let mut action = None;
+        let mut join = None;
         for index in 0..self.servers.list.servers.len() {
             let texture = self.servers.texture(ctx, index);
             let state = &self.servers;
@@ -218,6 +219,9 @@ impl NebulaApp {
                                 action = Some(Action::Remove(index));
                             }
                         } else {
+                            if ui.add(primary_button("Join").small()).clicked() {
+                                join = Some(server.ip.clone());
+                            }
                             if ui.add_enabled_ui(idle, |ui| trash_button(ui, "Remove")).inner.clicked() {
                                 confirm = Some(index);
                             }
@@ -230,6 +234,10 @@ impl NebulaApp {
             });
             motion::end(ui, entrance);
             self.servers.confirm_remove = confirm;
+        }
+
+        if let (Some(ip), Some(dir)) = (join, path.file_name()) {
+            self.start_instance_joining(dir.to_string_lossy().into_owned(), Some(ip), ctx.clone());
         }
 
         match action {

@@ -148,6 +148,11 @@ impl NebulaApp {
     }
 
     pub(crate) fn start_instance(&mut self, dir: String, ctx: egui::Context) {
+        self.start_instance_joining(dir, None, ctx);
+    }
+
+    /// Starts an instance and, when given, connects to `server` once loaded.
+    pub(crate) fn start_instance_joining(&mut self, dir: String, server: Option<String>, ctx: egui::Context) {
         let Some(inst) = self
             .instances
             .iter()
@@ -265,6 +270,7 @@ impl NebulaApp {
                 plan.fullscreen = fullscreen;
                 plan.width = win_w;
                 plan.height = win_h;
+                plan.join_server = server;
                 if let Some(session) = session {
                     let session = auth::ensure_valid(&session)?;
                     plan.user_type = auth::user_type(&session).to_string();

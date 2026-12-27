@@ -131,6 +131,8 @@ pub struct LaunchPlan {
     pub minecraft_arguments: Option<String>,
     pub width: u32,
     pub height: u32,
+    /// Server to connect to as soon as the game has loaded.
+    pub join_server: Option<String>,
 }
 
 static DATA_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -627,6 +629,7 @@ pub fn install_into(
         minecraft_arguments: meta.minecraft_arguments.clone(),
         width: 854,
         height: 480,
+        join_server: None,
     })
 }
 
@@ -692,6 +695,24 @@ fn split_legacy(arguments: &str) -> Vec<String> {
         .split_whitespace()
         .map(str::to_string)
         .collect()
+}
+
+/// Minecraft 1.20 and later use Quick Play; older versions take `--server`.
+fn join_args(address: &str, arguments: Option<&Arguments>) -> Vec<String> {
+    let quick_play = arguments.is_some_and(|a| {
+        a.game.iter().any(|v| v.to_string().contains("--quickPlayMultiplayer"))
+    });
+    if quick_play {
+        return vec!["--quickPlayMultiplayer".to_string(), address.trim().to_string()];
+    }
+    let Ok((host, port)) = crate::ping::parse_address(address) else {
+        return Vec::new();
+    };
+    let mut args = vec!["--server".to_string(), host];
+    if let Some(port) = port {
+        args.extend(["--port".to_string(), port.to_string()]);
+    }
+    args
 }
 
 pub fn launch(plan: &LaunchPlan) -> Result<Child> {
@@ -776,6 +797,9 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
     if plan.fullscreen {
         game_args.push("--fullscreen".to_string());
     }
+    if let Some(address) = &plan.join_server {
+        game_args.extend(join_args(address, plan.arguments.as_ref()));
+    }
     cmd.args(&game_args);
     cmd.current_dir(&plan.game_dir);
 
@@ -786,6 +810,17 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_args_match_the_version() {
+        let modern = Arguments {
+            game: vec![serde_json::json!({"value": ["--quickPlayMultiplayer", "${quickPlayMultiplayer}"]})],
+            jvm: Vec::new(),
+        };
+        assert_eq!(join_args("a.net:1", Some(&modern)), ["--quickPlayMultiplayer", "a.net:1"]);
+        assert_eq!(join_args("a.net:1", None), ["--server", "a.net", "--port", "1"]);
+        assert_eq!(join_args("a.net", None), ["--server", "a.net"]);
+    }
     use std::time::{Duration, Instant};
 
     /// Manual end-to-end check: installs 1.21.11, spawns the real Java client, and

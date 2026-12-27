@@ -136,6 +136,10 @@ impl NebulaApp {
         let mut side = screen;
         side.set_width(screen.width() * 0.45);
         painter.add(egui::Shape::mesh(gradient(side, Color32::from_black_alpha(140), Color32::TRANSPARENT, false)));
+        // Other screens are text-heavy, so the art sits further back there.
+        if self.page != Page::Home {
+            painter.rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(100));
+        }
     }
 
     pub(crate) fn home_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {

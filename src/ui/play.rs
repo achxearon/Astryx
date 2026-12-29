@@ -96,10 +96,29 @@ impl NebulaApp {
         let (aspect, tex_aspect) = (screen.width() / screen.height().max(1.0), size.x / size.y);
         let view = if aspect > tex_aspect { Vec2::new(1.0, tex_aspect / aspect) } else { Vec2::new(aspect / tex_aspect, 1.0) };
         let uv = Rect::from_center_size(egui::pos2(0.5, 0.5), view);
-        // A new picture fades in.
-        let fade = ctx.animate_bool_with_time(egui::Id::new(("home-art", &inst.mc_version)), true, 0.4);
+        // A new picture cross-fades over the one it replaces.
+        let tex = tex.clone();
+        let id = egui::Id::new("home-art");
+        let now = ctx.input(|i| i.time);
+        let (mut current, mut old, mut since): (egui::TextureHandle, Option<egui::TextureHandle>, f64) =
+            ctx.data(|d| d.get_temp(id)).unwrap_or_else(|| (tex.clone(), None, now));
+        if current.id() != tex.id() {
+            old = Some(std::mem::replace(&mut current, tex));
+            since = now;
+        }
+        let fade = (((now - since) / 0.45) as f32).clamp(0.0, 1.0);
         let painter = ctx.layer_painter(egui::LayerId::background());
-        painter.image(tex.id(), screen, uv, Color32::from_white_alpha((fade * 255.0) as u8));
+        if fade < 1.0 {
+            if let Some(old) = &old {
+                painter.image(old.id(), screen, uv, Color32::WHITE);
+            }
+            ctx.request_repaint();
+        } else {
+            old = None;
+        }
+        let alpha = egui::emath::easing::cubic_out(fade);
+        painter.image(current.id(), screen, uv, Color32::WHITE.gamma_multiply(alpha));
+        ctx.data_mut(|d| d.insert_temp(id, (current, old, since)));
         painter.rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(99));
         // Other pages hold text and lists, so they get a much darker backdrop.
         if self.page != Page::Home {
@@ -123,21 +142,32 @@ impl NebulaApp {
         let hello = greeting(chrono::Local::now().hour());
         // Wake up once a minute so an idle window still changes the greeting.
         ctx.request_repaint_after(std::time::Duration::from_secs(60));
-        title(&painter, hello, top(92.0, 38.0), 16.0 * s, 700.0 * s);
-        title(&painter, &player, top(115.0, 59.0), 40.0 * s, 700.0 * s);
+        // The three lines rise in one after another.
+        let line = |order: usize, key: &str| {
+            let (alpha, dy) = motion::enter_step(ctx, "home-text", "home", key, order, 0.07);
+            let mut faded = painter.clone();
+            faded.multiply_opacity(alpha);
+            (faded, Vec2::new(0.0, dy))
+        };
+        let (p, rise) = line(0, "hello");
+        title(&p, hello, top(92.0, 38.0) + rise, 16.0 * s, 700.0 * s);
+        let (p, rise) = line(1, "player");
+        title(&p, &player, top(115.0, 59.0) + rise, 40.0 * s, 700.0 * s);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),
             None => "Press play to create an installation".to_string(),
         };
-        painter.text(top(92.0, 118.5), Align2::LEFT_CENTER, sub, FontId::proportional(10.5 * s), Color32::from_white_alpha(230));
+        let (p, rise) = line(2, "sub");
+        p.text(top(92.0, 118.5) + rise, Align2::LEFT_CENTER, sub, FontId::proportional(10.5 * s), Color32::from_white_alpha(230));
 
         // Play button.
         let rect = Rect::from_min_max(bottom(65.0, 517.0), bottom(100.5, 551.0));
         let play = ui
             .interact(rect, egui::Id::new("home-play"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let fill = if play.hovered() { 55 } else { 33 };
-        painter.rect_filled(rect, Rounding::same(6.0 * s), Color32::from_rgb(fill, fill, fill));
+        let hover = motion::hover_t(ctx, play.id, play.hovered());
+        let fill = (33.0 + 22.0 * hover) as u8;
+        painter.rect_filled(rect.expand(1.5 * hover * s), Rounding::same(6.0 * s), Color32::from_rgb(fill, fill, fill));
         let arrow = if self.is_any_launch_active() { MUTED } else { Color32::WHITE };
         painter.add(egui::Shape::convex_polygon(
             vec![bottom(75.5, 525.5), bottom(91.5, 534.0), bottom(75.5, 542.5)],
@@ -173,20 +203,25 @@ impl NebulaApp {
         let cards = painter.with_clip_rect(row);
         for (n, inst) in instances.iter().enumerate() {
             let min = bottom(54.0 + n as f32 * CARD_STEP, 601.0) - Vec2::new(scroll, 0.0);
-            let rect = Rect::from_min_size(min, Vec2::new(CARD_W, CARD_H) * s);
-            if !rect.intersects(row) {
+            let slot = Rect::from_min_size(min, Vec2::new(CARD_W, CARD_H) * s);
+            if !slot.intersects(row) {
                 continue;
             }
             let card = ui
-                .interact(rect.intersect(row), egui::Id::new(("home-card", &inst.dir)), Sense::click())
+                .interact(slot.intersect(row), egui::Id::new(("home-card", &inst.dir)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let hover = motion::hover_t(ctx, card.id, card.hovered());
-            cards.rect_filled(rect, Rounding::ZERO, CARD);
+            // Cards rise in as a wave and lift under the pointer. Only the picture moves.
+            let (alpha, dy) = motion::enter(ctx, "home-card", "home", &inst.dir, n);
+            let rect = slot.translate(Vec2::new(0.0, dy - motion::LIFT * hover));
+            let mut back = cards.clone();
+            back.multiply_opacity(alpha);
+            back.rect_filled(rect, Rounding::ZERO, CARD);
             self.art.request(&inst.mc_version, ctx);
             if let Some(tex) = self.art.get(&inst.mc_version) {
                 let before = ui.clip_rect();
                 ui.set_clip_rect(rect.intersect(row));
-                crate::art::paint_cover_with(ui, tex, rect, 1.0 + 0.08 * hover, Vec2::ZERO, 1.0);
+                crate::art::paint_cover_with(ui, tex, rect, 1.0 + 0.08 * hover, Vec2::ZERO, alpha);
                 ui.set_clip_rect(before);
             }
             if card.double_clicked() && !self.is_any_launch_active() {

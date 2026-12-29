@@ -157,8 +157,8 @@ impl Art {
             if let Some(img) = embedded.or_else(cached).or_else(|| fetch(&version, key, &path)) {
                 let full = to_color(&img.to_rgba8());
                 let small = img
-                    .resize_exact(480, 270, image::imageops::FilterType::Triangle)
-                    .blur(2.5)
+                    .resize_exact(640, 360, image::imageops::FilterType::Triangle)
+                    .blur(2.0)
                     .to_rgba8();
                 let _ = tx.send((key, full, to_color(&small)));
                 ctx.request_repaint();

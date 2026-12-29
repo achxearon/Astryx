@@ -20,10 +20,10 @@ impl NebulaApp {
                 .min_size(Vec2::new(0.0, 22.0))
         };
         egui::TopBottomPanel::bottom("statusbar")
-            .show_separator_line(self.page != Page::Home)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::none()
-                    .fill(if self.page == Page::Home { Color32::TRANSPARENT } else { BG })
+                    .fill(Color32::TRANSPARENT)
                     .inner_margin(egui::Margin::symmetric(28.0, 6.0)),
             )
             .show(ctx, |ui| {
@@ -161,7 +161,7 @@ impl NebulaApp {
         egui::SidePanel::right("launch_panel")
             .exact_width(PANEL_W * slide)
             .resizable(false)
-            .frame(egui::Frame::none().fill(PANEL))
+            .frame(egui::Frame::none().fill(Color32::from_black_alpha(170)))
             .show(ctx, |ui| {
                 // The content keeps its full width and rides along with the panel's
                 // left edge, so it is pushed in from the right instead of squeezed.

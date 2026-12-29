@@ -58,16 +58,25 @@ pub(super) fn scrim(ui: &egui::Ui, rect: Rect, base: u8) {
     }
 }
 
-/// The black hole logo in the current accent colour, filling `rect`.
-fn brand_icon(ui: &egui::Ui, rect: Rect) {
-    let id = egui::Id::new(("brand-logo", accent(), accent_dim()));
-    let tex = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let tex = ui.ctx().load_texture("brand-logo", blackhole::logo(), egui::TextureOptions::NEAREST);
-        ui.ctx().data_mut(|d| d.insert_temp(id, tex.clone()));
-        tex
-    });
-    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
+
+/// A bundled PNG as a texture, decoded once.
+fn ui_texture(ctx: &egui::Context, name: &'static str, png: &[u8]) -> egui::TextureHandle {
+    let id = egui::Id::new(("ui-texture", name));
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return tex;
+    }
+    let img = image::load_from_memory(png).map(|i| i.to_rgba8()).unwrap_or_default();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
+/// Size of one pixel of the 1366x768 design in the current window.
+fn design_scale(ctx: &egui::Context) -> f32 {
+    let size = ctx.screen_rect().size();
+    (size.x / 1366.0).min(size.y / 768.0)
 }
 
 /// Lays out a single line of text, truncated with an ellipsis to `width`.

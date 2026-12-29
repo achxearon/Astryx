@@ -372,7 +372,7 @@ impl NebulaApp {
                 }
                 Block::Code(code) => {
                     egui::Frame::none()
-                        .fill(PANEL)
+                        .fill(Color32::from_black_alpha(140))
                         .stroke(Stroke::new(1.0_f32, BORDER))
                         .inner_margin(egui::Margin::same(10.0))
                         .show(ui, |ui| {

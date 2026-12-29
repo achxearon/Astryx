@@ -1,72 +1,60 @@
-//! The main menu: the selected installation's art (softened) behind the whole
-//! window, a greeting with its Launch button, and a row of art cards at the bottom.
+//! The main menu, laid out from the 1366x768 design: greeting at the top,
+//! a Play button and a row of art cards along the bottom.
 
 use super::*;
 
 const CARD_W: f32 = 220.0;
 const CARD_H: f32 = 124.0;
-/// Delay between the lines of the title entrance.
-const HERO_STEP: f64 = 0.07;
-const GREEN: Color32 = Color32::from_rgb(104, 217, 150);
+/// Distance between the left edges of two cards.
+const CARD_STEP: f32 = 229.0;
+/// Cap height of the title font as a share of the font size.
+const TITLE_CAP: f32 = 0.69;
 
 fn selected_id() -> egui::Id {
     egui::Id::new("play-selected")
 }
 
 fn loader_label(inst: &instance::InstanceSummary) -> String {
-    if inst.loader.is_empty() {
-        "Vanilla".to_string()
-    } else {
-        inst.loader.clone()
+    let mut chars = inst.loader.chars();
+    chars.next().map_or_else(|| "Vanilla".to_string(), |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// Draws a title line whose capitals are `cap` high with their top left at `pos`,
+/// shrunk if needed to stay within `width`.
+fn title(painter: &egui::Painter, text: &str, pos: egui::Pos2, cap: f32, width: f32) {
+    let layout = |size: f32| {
+        let font = FontId::new(size, egui::FontFamily::Name("title".into()));
+        painter.layout_no_wrap(text.to_string(), font, Color32::WHITE)
+    };
+    let mut size = cap / TITLE_CAP;
+    let mut galley = layout(size);
+    if galley.size().x > width {
+        size *= width / galley.size().x;
+        galley = layout(size);
     }
+    // Space between the top of the line and the top of its capitals.
+    let top = galley.mesh_bounds.top();
+    painter.galley(pos - Vec2::new(0.0, top), galley, Color32::WHITE);
 }
 
-/// How far the Home art is magnified to leave room for the parallax drift.
-const PARALLAX_ZOOM: f32 = 1.06;
-
-/// `color` scaled up to a bright shade of the same hue.
-fn vivid(color: Color32) -> Color32 {
-    let k = 235.0 / f32::from(color.r().max(color.g()).max(color.b()).max(1));
-    let up = |c: u8| (f32::from(c) * k.max(1.0)).min(255.0) as u8;
-    Color32::from_rgb(up(color.r()), up(color.g()), up(color.b()))
-}
-
-/// A two-colour gradient over `rect`, top to bottom or left to right.
-fn gradient(rect: Rect, from: Color32, to: Color32, vertical: bool) -> egui::Mesh {
-    let mut mesh = egui::Mesh::default();
-    let (tr, bl) = if vertical { (from, to) } else { (to, from) };
-    mesh.colored_vertex(rect.left_top(), from);
-    mesh.colored_vertex(rect.right_top(), tr);
-    mesh.colored_vertex(rect.right_bottom(), to);
-    mesh.colored_vertex(rect.left_bottom(), bl);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    mesh
-}
-
-/// A darkening that is clear in the middle and deepens towards the corners.
-fn vignette(rect: Rect) -> egui::Mesh {
-    const COLS: u32 = 24;
-    const ROWS: u32 = 16;
-    let mut mesh = egui::Mesh::default();
-    for row in 0..=ROWS {
-        for col in 0..=COLS {
-            let (u, v) = (col as f32 / COLS as f32, row as f32 / ROWS as f32);
-            let dist = Vec2::new(u * 2.0 - 1.0, v * 2.0 - 1.0).length() / std::f32::consts::SQRT_2;
-            let t = ((dist - 0.3) / 0.7).clamp(0.0, 1.0);
-            let pos = rect.min + Vec2::new(u * rect.width(), v * rect.height());
-            mesh.colored_vertex(pos, Color32::from_black_alpha((t * t * (3.0 - 2.0 * t) * 155.0) as u8));
+/// Right-click actions, which the design has no buttons for.
+fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<String>, new: &mut bool, import: &mut bool) {
+    response.context_menu(|ui| {
+        if let Some(dir) = dir {
+            if ui.button("Manage").clicked() {
+                *manage = Some(dir.clone());
+                ui.close_menu();
+            }
         }
-    }
-    for row in 0..ROWS {
-        for col in 0..COLS {
-            let a = row * (COLS + 1) + col;
-            let b = a + COLS + 1;
-            mesh.add_triangle(a, a + 1, b + 1);
-            mesh.add_triangle(a, b + 1, b);
+        if ui.button("New instance").clicked() {
+            *new = true;
+            ui.close_menu();
         }
-    }
-    mesh
+        if ui.button("Import modpack").clicked() {
+            *import = true;
+            ui.close_menu();
+        }
+    });
 }
 
 impl NebulaApp {
@@ -87,33 +75,17 @@ impl NebulaApp {
             .or_else(|| self.last_played_instance())
     }
 
-    /// Art of the selected (by default last used) installation behind the window.
+    /// Softened art of the selected installation behind the window.
     /// Must run before the panels so that they draw on top of it.
     pub(crate) fn paint_home_art(&mut self, ctx: &egui::Context) {
         let Some(inst) = self.selected_instance(ctx) else { return };
         self.art.request(&inst.mc_version, ctx);
         let Some(tex) = self.art.get_blurred(&inst.mc_version) else { return };
         let screen = ctx.screen_rect();
-        let (size, aspect) = (tex.size_vec2(), screen.width() / screen.height().max(1.0));
-        let tex_aspect = size.x / size.y;
+        let size = tex.size_vec2();
+        let (aspect, tex_aspect) = (screen.width() / screen.height().max(1.0), size.x / size.y);
         let view = if aspect > tex_aspect { Vec2::new(1.0, tex_aspect / aspect) } else { Vec2::new(aspect / tex_aspect, 1.0) };
-        // Parallax: zoomed in a little so the picture can drift against the pointer.
-        let view = view / PARALLAX_ZOOM;
-        let margin = view * (PARALLAX_ZOOM - 1.0) * 0.5;
-        let target = ctx.input(|i| i.pointer.hover_pos()).map_or(Vec2::ZERO, |p| {
-            let d = (p - screen.center()) / (screen.size() * 0.5).max(Vec2::splat(1.0));
-            d.clamp(Vec2::splat(-1.0), Vec2::splat(1.0))
-        });
-        let id = egui::Id::new("home-parallax");
-        let dt = ctx.input(|i| i.stable_dt).min(0.1);
-        let mut drift: Vec2 = ctx.data(|d| d.get_temp(id)).unwrap_or(Vec2::ZERO);
-        drift += (target - drift) * (1.0 - (-6.0 * dt).exp());
-        if (target - drift).length() > 0.002 {
-            ctx.request_repaint();
-        }
-        ctx.data_mut(|d| d.insert_temp(id, drift));
-        let offset = Vec2::new(drift.x * margin.x, drift.y * margin.y);
-        let uv = Rect::from_center_size(egui::pos2(0.5, 0.5) + offset, view);
+        let uv = Rect::from_center_size(egui::pos2(0.5, 0.5), view);
         // A new picture fades in.
         let fade = ctx.animate_bool_with_time(egui::Id::new(("home-art", &inst.mc_version)), true, 0.4);
         let painter = ctx.layer_painter(egui::LayerId::background());
@@ -123,78 +95,103 @@ impl NebulaApp {
         if self.page != Page::Home {
             painter.rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(170));
         }
-        painter.add(egui::Shape::mesh(vignette(screen)));
-        // Darker towards the bottom, where the cards sit.
-        let mut shade = egui::Mesh::default();
-        let mid = screen.center().y;
-        shade.colored_vertex(egui::pos2(screen.left(), mid), Color32::TRANSPARENT);
-        shade.colored_vertex(egui::pos2(screen.right(), mid), Color32::TRANSPARENT);
-        shade.colored_vertex(screen.right_bottom(), Color32::from_black_alpha(190));
-        shade.colored_vertex(screen.left_bottom(), Color32::from_black_alpha(190));
-        shade.add_triangle(0, 1, 2);
-        shade.add_triangle(0, 2, 3);
-        painter.add(egui::Shape::mesh(shade));
-        // Darker on the left, behind the title and the Launch button.
-        let mut side = screen;
-        side.set_width(screen.width() * 0.45);
-        painter.add(egui::Shape::mesh(gradient(side, Color32::from_black_alpha(140), Color32::TRANSPARENT, false)));
     }
 
     pub(crate) fn home_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let s = design_scale(ctx);
+        let screen = ctx.screen_rect();
+        // Design coordinates, measured from the top or the bottom edge.
+        let top = |x: f32, y: f32| screen.left_top() + Vec2::new(x, y) * s;
+        let bottom = |x: f32, y: f32| screen.left_bottom() + Vec2::new(x, y - 768.0) * s;
+        let painter = ui.painter().with_clip_rect(screen);
         let selected = self.selected_instance(ctx);
-        let key = selected.as_ref().map(|i| i.dir.clone()).unwrap_or_default();
-        let busy = self.is_any_launch_active();
-        let (mut play, mut go_new, mut go_import) = (None, false, false);
-        // Short windows get smaller cards so the row does not cover the greeting.
-        let card_h = (ui.available_height() - 250.0).clamp(72.0, CARD_H);
-        let row_h = card_h + motion::LIFT + 14.0;
+        let dir = selected.as_ref().map(|i| i.dir.clone());
+        let (mut manage, mut go_new, mut go_import) = (None, false, false);
+        let (mut pick, mut launch) = (None, None);
 
-        let entrance = motion::begin(ui, "hero", &key, &format!("{key}:title"), 1, HERO_STEP);
-        let player = self.session.as_ref().map_or_else(|| "PLAYER".to_string(), |s| s.name.to_uppercase());
-        ui.label(RichText::new("WELCOME BACK,").size(24.0).color(TEXT));
-        ui.add(egui::Label::new(RichText::new(player).size(52.0).color(TEXT)).truncate());
-        ui.add_space(10.0);
+        let player = self.session.as_ref().map_or_else(|| "PLAYER".to_string(), |v| v.name.to_uppercase());
+        title(&painter, "WELCOME BACK", top(92.0, 36.0), 22.0 * s, 700.0 * s);
+        title(&painter, &player, top(115.0, 59.0), 40.0 * s, 700.0 * s);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),
-            None => "Create an installation to start playing.".to_string(),
+            None => "Press play to create an installation".to_string(),
         };
-        ui.label(RichText::new(sub).size(14.0).color(Color32::from_white_alpha(220)));
-        ui.add_space(10.0);
-        let mut manage = None;
-        ui.horizontal(|ui| {
-            if let Some(inst) = &selected {
-                let button = egui::Button::new(RichText::new("▶  LAUNCH").size(16.0).strong().color(Color32::WHITE))
-                    .fill(vivid(accent()))
-                    .rounding(Rounding::ZERO)
-                    .min_size(Vec2::new(160.0, 42.0));
-                if ui.add_enabled(!busy, button).clicked() {
-                    play = Some(inst.dir.clone());
-                }
-                if ui.add(ghost_button("Manage").min_size(Vec2::new(0.0, 42.0))).clicked() {
-                    manage = Some(inst.dir.clone());
-                }
-            }
-            go_new = ui.add(ghost_button("New instance").min_size(Vec2::new(0.0, 42.0))).clicked();
-            go_import = ui.add(ghost_button("Import modpack").min_size(Vec2::new(0.0, 42.0))).clicked();
-            if busy {
-                ui.label(RichText::new("Launching…").color(TEXT));
-            } else if let Some(started) = selected.as_ref().and_then(|i| playtime::running_instance(&i.dir)) {
-                ui.label(RichText::new(format!("Running · {}", playtime::since_label(started))).color(GREEN));
-            }
-        });
-        motion::end(ui, entrance);
+        painter.text(top(92.0, 118.5), Align2::LEFT_CENTER, sub, FontId::proportional(10.5 * s), Color32::from_white_alpha(230));
 
-        if !self.instances.is_empty() {
-            // Pinned to the bottom edge, so the page never grows past the window.
-            let mut area = ui.max_rect();
-            area.min.y = area.bottom() - row_h;
-            let dir = selected.as_ref().map(|i| i.dir.clone());
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(area), |ui| self.instance_row(ui, ctx, dir, card_h));
+        // Play button.
+        let rect = Rect::from_min_max(bottom(65.0, 517.0), bottom(100.5, 551.0));
+        let play = ui
+            .interact(rect, egui::Id::new("home-play"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let fill = if play.hovered() { 55 } else { 33 };
+        painter.rect_filled(rect, Rounding::same(6.0 * s), Color32::from_rgb(fill, fill, fill));
+        let arrow = if self.is_any_launch_active() { MUTED } else { Color32::WHITE };
+        painter.add(egui::Shape::convex_polygon(
+            vec![bottom(75.5, 525.5), bottom(91.5, 534.0), bottom(75.5, 542.5)],
+            arrow,
+            Stroke::NONE,
+        ));
+        if play.clicked() && !self.is_any_launch_active() {
+            match &dir {
+                Some(dir) => launch = Some(dir.clone()),
+                None => go_new = true,
+            }
+        }
+        actions(&play, dir.as_ref(), &mut manage, &mut go_new, &mut go_import);
+        if let Some(started) = selected.as_ref().and_then(|i| playtime::running_instance(&i.dir)) {
+            let text = format!("Running · {}", playtime::since_label(started));
+            painter.text(bottom(112.0, 534.0), Align2::LEFT_CENTER, text, FontId::proportional(15.0 * s), Color32::WHITE);
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+
+        // Art cards, the last used first. The mouse wheel moves along the row.
+        let mut instances = self.instances.clone();
+        instances.sort_by_key(|i| i.dir != self.config.last_played);
+        let row = Rect::from_min_max(bottom(44.0, 601.0), egui::pos2(screen.right(), bottom(0.0, 725.0).y));
+        let scroll_id = egui::Id::new("home-row");
+        let mut scroll: f32 = ctx.data(|d| d.get_temp(scroll_id)).unwrap_or(0.0);
+        if ui.rect_contains_pointer(row) {
+            let delta = ctx.input(|i| i.smooth_scroll_delta);
+            scroll -= delta.x + delta.y;
+        }
+        let end = 54.0 + instances.len() as f32 * CARD_STEP;
+        scroll = scroll.clamp(0.0, (end * s - screen.width()).max(0.0));
+        ctx.data_mut(|d| d.insert_temp(scroll_id, scroll));
+        let cards = painter.with_clip_rect(row);
+        for (n, inst) in instances.iter().enumerate() {
+            let min = bottom(54.0 + n as f32 * CARD_STEP, 601.0) - Vec2::new(scroll, 0.0);
+            let rect = Rect::from_min_size(min, Vec2::new(CARD_W, CARD_H) * s);
+            if !rect.intersects(row) {
+                continue;
+            }
+            let card = ui
+                .interact(rect.intersect(row), egui::Id::new(("home-card", &inst.dir)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hover = motion::hover_t(ctx, card.id, card.hovered());
+            cards.rect_filled(rect, Rounding::ZERO, CARD);
+            self.art.request(&inst.mc_version, ctx);
+            if let Some(tex) = self.art.get(&inst.mc_version) {
+                let before = ui.clip_rect();
+                ui.set_clip_rect(rect.intersect(row));
+                crate::art::paint_cover_with(ui, tex, rect, 1.0 + 0.08 * hover, Vec2::ZERO, 1.0);
+                ui.set_clip_rect(before);
+            }
+            if card.double_clicked() && !self.is_any_launch_active() {
+                launch = Some(inst.dir.clone());
+            } else if card.clicked() {
+                pick = Some(inst.dir.clone());
+            }
+            actions(&card, Some(&inst.dir), &mut manage, &mut go_new, &mut go_import);
+            card.on_hover_text(format!("{} · {}\nDouble-click to launch", inst.name, inst.mc_version));
+        }
+
+        if let Some(dir) = pick {
+            ctx.data_mut(|d| d.insert_temp(selected_id(), dir));
         }
         if let Some(dir) = manage {
             self.open_detail(dir);
         }
-        if let Some(dir) = play {
+        if let Some(dir) = launch {
             self.start_instance(dir, ctx.clone());
         }
         if go_new {
@@ -202,75 +199,6 @@ impl NebulaApp {
         }
         if go_import {
             self.import_open = true;
-        }
-    }
-
-    /// Installation cards in one sideways-scrolling row, the last used first.
-    fn instance_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, selected: Option<String>, card_h: f32) {
-        let mut instances = self.instances.clone();
-        instances.sort_by_key(|i| i.dir != self.config.last_played);
-        // Five cards fit the width without scrolling.
-        let card_w = (CARD_W * card_h / CARD_H).min((ui.available_width() - 4.0 * 16.0) / 5.0);
-        let card_h = card_w * CARD_H / CARD_W;
-        let (mut pick, mut launch) = (None, None);
-        let mut any_running = false;
-        let pulse = ((ctx.input(|i| i.time) * 4.0).sin() * 0.5 + 0.5) as f32;
-        egui::ScrollArea::horizontal().id_salt("instance-row").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for (n, inst) in instances.iter().enumerate() {
-                    let (alpha, dy) = motion::enter(ctx, "play", "play", &inst.dir, n + 2);
-                    let (slot, _) = ui.allocate_exact_size(Vec2::new(card_w, card_h + motion::LIFT), Sense::hover());
-                    let base = Rect::from_min_size(slot.min + Vec2::new(0.0, motion::LIFT + dy), Vec2::new(card_w, card_h));
-                let base_opacity = ui.opacity();
-                ui.set_opacity(base_opacity * alpha);
-                let card = ui
-                    .interact(base, ui.id().with(("explore", &inst.dir)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let is_selected = selected.as_deref() == Some(inst.dir.as_str());
-                let hover = motion::hover_t(ctx, card.id, card.hovered());
-                let sel_t = ctx.animate_bool_with_time_and_easing(card.id.with("sel"), is_selected, 0.22, egui::emath::easing::cubic_out);
-                // The card rises, its picture swells and an accent line draws itself.
-                let rect = base.translate(Vec2::new(0.0, -motion::LIFT * hover));
-                let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                painter.rect_filled(rect, Rounding::ZERO, CARD);
-                self.art.request(&inst.mc_version, ctx);
-                if let Some(tex) = self.art.get(&inst.mc_version) {
-                    crate::art::paint_cover_with(ui, tex, rect, 1.0 + 0.08 * hover, Vec2::ZERO, 1.0);
-                }
-                painter.rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha((90.0 - 90.0 * sel_t.max(hover)) as u8));
-                let border = lerp_color(lerp_color(BORDER, BORDER_HI, hover), accent(), sel_t);
-                let width = 1.0 + sel_t;
-                painter.rect_stroke(rect.shrink(width / 2.0), Rounding::ZERO, Stroke::new(width, border));
-                let line_t = sel_t.max(hover * 0.85);
-                if line_t > 0.01 {
-                    let line = Rect::from_min_size(egui::pos2(rect.left(), rect.bottom() - 2.0), Vec2::new(rect.width() * line_t, 2.0));
-                    painter.rect_filled(line, Rounding::ZERO, accent());
-                }
-                if playtime::running_instance(&inst.dir).is_some() {
-                    any_running = true;
-                    let live = GREEN.gamma_multiply(0.55 + 0.45 * pulse);
-                    painter.rect_filled(Rect::from_center_size(egui::pos2(rect.left() + 17.0, rect.top() + 16.0), Vec2::splat(6.0)), Rounding::ZERO, live);
-                    painter.text(egui::pos2(rect.left() + 28.0, rect.top() + 16.0), Align2::LEFT_CENTER, "RUNNING", FontId::monospace(10.0), GREEN);
-                }
-                ui.set_opacity(base_opacity);
-                    if card.double_clicked() && !self.is_any_launch_active() {
-                        launch = Some(inst.dir.clone());
-                    } else if card.clicked() {
-                        pick = Some(inst.dir.clone());
-                    }
-                    card.on_hover_text(format!("{} · {}\nDouble-click to launch", inst.name, inst.mc_version));
-                }
-            });
-        });
-        if any_running {
-            ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        }
-        if let Some(dir) = pick {
-            ctx.data_mut(|d| d.insert_temp(selected_id(), dir));
-        }
-        if let Some(dir) = launch {
-            self.start_instance(dir, ctx.clone());
         }
     }
 }

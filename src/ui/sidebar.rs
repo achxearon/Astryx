@@ -1,110 +1,82 @@
 use super::*;
 
-const WIDTH: f32 = 48.0;
-const TABS: [(&str, Page); 6] = [
-    ("Home", Page::Home),
-    ("Skins", Page::Skins),
-    ("Browse", Page::Mods),
-    ("Patch notes", Page::Patch),
-    ("Settings", Page::Settings),
-    ("Help", Page::Help),
-];
-
-/// Line icon for a page, centred on `c` in an 18 px box.
-fn icon(painter: &egui::Painter, page: Page, c: egui::Pos2, color: Color32) {
-    let p = |x: f32, y: f32| c + Vec2::new(x, y);
-    let s = Stroke::new(2.0_f32, color);
-    let line = |pts: &[(f32, f32)]| {
-        painter.add(egui::Shape::line(pts.iter().map(|&(x, y)| p(x, y)).collect(), s));
+/// Page, hover name, icon and vertical centre in design pixels.
+macro_rules! tab {
+    ($page:expr, $text:literal, $file:literal, $y:expr) => {
+        ($page, $text, $file, include_bytes!(concat!("../../assets/ui/", $file, ".png")).as_slice(), $y)
     };
-    match page {
-        Page::Home => {
-            line(&[(-9.0, -1.0), (0.0, -8.0), (9.0, -1.0)]);
-            line(&[(-6.0, -2.0), (-6.0, 8.0), (6.0, 8.0), (6.0, -2.0)]);
-        }
-        Page::Skins => line(&[
-            (-4.0, -7.0), (-9.0, -4.0), (-7.0, 1.0), (-4.0, 0.0), (-4.0, 8.0), (4.0, 8.0), (4.0, 0.0),
-            (7.0, 1.0), (9.0, -4.0), (4.0, -7.0), (0.0, -4.0), (-4.0, -7.0),
-        ]),
-        Page::Mods => {
-            painter.circle_stroke(p(-2.0, -2.0), 6.0, s);
-            line(&[(2.5, 2.5), (8.0, 8.0)]);
-        }
-        Page::Patch => {
-            line(&[(-6.0, -8.0), (6.0, -8.0), (6.0, 8.0), (-6.0, 8.0), (-6.0, -8.0)]);
-            for y in [-3.5, 0.0, 3.5] {
-                line(&[(-2.5, y), (2.5, y)]);
-            }
-        }
-        Page::Settings => {
-            painter.circle_stroke(c, 5.0, Stroke::new(3.0_f32, color));
-            for k in 0..8 {
-                let dir = Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0);
-                painter.line_segment([c + dir * 6.0, c + dir * 9.0], Stroke::new(3.0_f32, color));
-            }
-        }
-        _ => {
-            painter.text(c, Align2::CENTER_CENTER, "?", FontId::proportional(18.0), color);
-        }
-    }
 }
+
+const TABS: [(Page, &str, &str, &[u8], f32); 5] = [
+    tab!(Page::Home, "Home", "home", 132.0),
+    tab!(Page::Skins, "Skins", "skins", 178.0),
+    tab!(Page::Mods, "Browse", "browse", 223.5),
+    tab!(Page::Patch, "Patch notes", "patch_notes", 269.0),
+    tab!(Page::Settings, "Settings", "settings", 314.5),
+];
+/// Help sits at the foot of the bar, this far above the bottom edge.
+const HELP_UP: f32 = 30.0;
 
 impl NebulaApp {
     // ----- side bar ----------------------------------------------------
 
-    /// Logo, page icons and the account, down the left edge of the window.
+    /// The black bar down the left edge: logo (opens the account page) and page icons.
     pub(crate) fn side_bar(&mut self, ctx: &egui::Context) {
         self.update_head(ctx);
-        let head = self.head.clone();
-        let initial = self
-            .session
-            .as_ref()
-            .and_then(|s| s.name.chars().next())
-            .map_or_else(|| "?".to_string(), |c| c.to_uppercase().to_string());
+        let s = design_scale(ctx);
+        let screen = ctx.screen_rect();
         let current = match self.page {
             Page::Instance | Page::New => Page::Home,
             other => other,
         };
+        let help = tab!(Page::Help, "Help", "help", 0.0);
+        let help = (help.0, help.1, help.2, help.3, screen.height() / s - HELP_UP);
         let mut go = None;
         egui::SidePanel::left("sidebar")
-            .exact_width(WIDTH)
+            .exact_width(44.0 * s)
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::none().fill(Color32::BLACK))
             .show(ctx, |ui| {
-                let bar = ui.max_rect();
                 let id = egui::Id::new("sidebar");
-                let cx = bar.center().x;
-                brand_icon(ui, Rect::from_center_size(egui::pos2(cx, bar.top() + 30.0), Vec2::splat(40.0)));
-                let mut y = bar.top() + 78.0;
-                for (text, page) in TABS {
-                    let rect = Rect::from_center_size(egui::pos2(cx, y), Vec2::splat(32.0));
+                for (page, text, name, png, y) in TABS.into_iter().chain([help]) {
+                    let centre = screen.min + Vec2::new(22.0, y) * s;
+                    let rect = Rect::from_center_size(centre, Vec2::new(35.0, 34.0) * s);
                     let response = ui
                         .interact(rect, id.with(text), Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(text);
-                    let on = current == page;
-                    if on {
-                        ui.painter().rect_filled(rect, Rounding::same(7.0), Color32::WHITE);
+                    if current == page {
+                        ui.painter().rect_filled(rect, Rounding::same(6.0 * s), Color32::from_rgb(33, 33, 33));
                     } else if response.hovered() {
-                        ui.painter().rect_filled(rect, Rounding::same(7.0), Color32::from_white_alpha(30));
+                        ui.painter().rect_filled(rect, Rounding::same(6.0 * s), Color32::from_white_alpha(14));
                     }
-                    icon(ui.painter(), page, rect.center(), if on { Color32::BLACK } else { Color32::WHITE });
+                    let tex = ui_texture(ui.ctx(), name, png);
+                    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                    ui.painter().image(tex.id(), Rect::from_center_size(centre, Vec2::splat(26.0 * s)), uv, Color32::WHITE);
                     if response.clicked() {
                         go = Some(page);
                     }
-                    y += 44.0;
                 }
-                let rect = Rect::from_center_size(egui::pos2(cx, bar.bottom() - 26.0), Vec2::splat(36.0));
-                let account = ui
-                    .interact(rect, id.with("account"), Sense::click())
+            });
+
+        // The logo sits on a rounded tab that reaches past the bar.
+        let tab = Rect::from_min_size(screen.min, Vec2::new(84.0, 70.0) * s);
+        egui::Area::new(egui::Id::new("logo-tab"))
+            .order(egui::Order::Middle)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let response = ui
+                    .allocate_rect(tab, Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text("Account");
-                if account.hovered() || current == Page::Account {
-                    ui.painter().rect_filled(rect, Rounding::same(7.0), Color32::from_white_alpha(40));
-                }
-                paint_head(ui, &head, rect.shrink(5.0), &initial);
-                if account.clicked() {
+                let round = Rounding { nw: 0.0, ne: 0.0, sw: 0.0, se: 30.0 * s };
+                ui.painter().rect_filled(tab, round, Color32::BLACK);
+                let tex = ui_texture(ui.ctx(), "logo", include_bytes!("../../assets/ui/logo.png"));
+                let logo = Rect::from_center_size(screen.min + Vec2::new(40.0, 36.0) * s, Vec2::splat(101.0 * s));
+                let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(tex.id(), logo, uv, Color32::WHITE);
+                if response.clicked() {
                     go = Some(Page::Account);
                 }
             });

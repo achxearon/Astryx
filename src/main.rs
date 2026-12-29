@@ -71,7 +71,7 @@ fn lighten(c: Color32, by: u8) -> Color32 {
 }
 const BG: Color32 = Color32::from_rgb(8, 8, 10);
 const PANEL: Color32 = Color32::from_rgb(15, 15, 19);
-const CARD: Color32 = Color32::from_rgba_premultiplied(22, 22, 28, 225);
+const CARD: Color32 = Color32::from_rgba_premultiplied(12, 12, 17, 178);
 const CARD_HI: Color32 = Color32::from_rgba_premultiplied(36, 36, 45, 235);
 const BORDER: Color32 = Color32::from_rgb(40, 40, 48);
 const BORDER_HI: Color32 = Color32::from_rgb(66, 66, 78);
@@ -132,6 +132,17 @@ fn main() -> eframe::Result<()> {
                 egui::FontFamily::Name("nebula_retro".into()),
                 vec!["nebula_retro".to_owned()],
             );
+            fonts.font_data.insert(
+                "title".into(),
+                egui::FontData::from_static(include_bytes!("../assets/fonts/AstryxTitle.ttf")),
+            );
+            fonts.families.insert(egui::FontFamily::Name("title".into()), vec!["title".to_owned()]);
+            fonts.font_data.insert(
+                "jost".into(),
+                egui::FontData::from_static(include_bytes!("../assets/fonts/Jost-Regular.ttf")),
+            );
+            // Jost first; egui's own fonts stay behind it for missing glyphs.
+            fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "jost".to_owned());
             cc.egui_ctx.set_fonts(fonts);
             setup_style(&cc.egui_ctx);
             Ok(Box::new(NebulaApp::new()))
@@ -145,7 +156,7 @@ fn setup_style(ctx: &egui::Context) {
 
     visuals.override_text_color = Some(TEXT);
     visuals.panel_fill = BG;
-    visuals.window_fill = CARD;
+    visuals.window_fill = PANEL;
     visuals.extreme_bg_color = CARD;
     visuals.faint_bg_color = CARD;
     visuals.selection.bg_fill = accent_dim();
@@ -827,7 +838,10 @@ impl eframe::App for NebulaApp {
 
         self.paint_home_art(ctx);
         self.side_bar(ctx);
-        self.bottom_bar(ctx);
+        // The design has no status bar on Home; it returns when there is news.
+        if self.page != Page::Home || !self.status.is_empty() {
+            self.bottom_bar(ctx);
+        }
         self.launch_panel(ctx);
         self.blackhole_overlay(ctx);
 
@@ -854,7 +868,7 @@ impl eframe::App for NebulaApp {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(30.0, 24.0)))
+            .frame(egui::Frame::none().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(48.0, 24.0)))
             .show(ctx, |ui| {
                 ui.set_opacity(eased);
                 let dx = self.page_dir * (1.0 - eased) * 48.0;

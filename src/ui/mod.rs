@@ -20,7 +20,7 @@ mod popups;
 mod project;
 pub(crate) use project::ProjectView;
 mod settings;
-mod topbar;
+mod sidebar;
 mod skin_model;
 mod skins;
 pub(crate) use skins::SkinState;

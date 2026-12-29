@@ -1,5 +1,4 @@
 use super::*;
-use super::blackhole;
 
 const DURATION: f32 = 1.0;
 
@@ -31,26 +30,13 @@ impl NebulaApp {
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
                 let painter = ui.painter();
-                let px = 6.0;
-                let size = px * LOGO as f32;
-                let origin = egui::pos2(
-                    rect.center().x - size / 2.0,
-                    rect.center().y - size / 2.0 - 28.0,
-                );
-                for (i, color) in blackhole::logo().pixels.iter().enumerate() {
-                    let (x, y) = (i % LOGO, i / LOGO);
-                    let delay = (x + y) as f32 / (2 * LOGO) as f32 * 0.35;
-                    let alpha = ((t - 0.10 - delay) / 0.20).clamp(0.0, 1.0) * out;
-                    if color.a() == 0 || alpha <= 0.0 {
-                        continue;
-                    }
-                    let min = origin + Vec2::new(x as f32 * px, y as f32 * px);
-                    painter.rect_filled(
-                        Rect::from_min_size(min, Vec2::splat(px)),
-                        Rounding::ZERO,
-                        color.gamma_multiply(alpha),
-                    );
-                }
+                // The logo fades in while growing to its full size.
+                let grow = egui::emath::easing::cubic_out(((t - 0.10) / 0.45).clamp(0.0, 1.0));
+                let tex = ui_texture(ui.ctx(), "logo", include_bytes!("../../assets/ui/logo.png"));
+                let centre = rect.center() - Vec2::new(0.0, 28.0);
+                let logo = Rect::from_center_size(centre, Vec2::splat(180.0 + 22.0 * grow));
+                let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                painter.image(tex.id(), logo, uv, Color32::WHITE.gamma_multiply(grow * out));
             });
     }
 }

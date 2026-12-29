@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "1581237058545127557";
-const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png?v=2";
+const ICON_URL: &str = "https://raw.githubusercontent.com/achxearon/Astryx/main/assets/icon.png?v=3";
 const SITE_URL: &str = "https://astryxlauncher.xyz.ci";
 const TICK: Duration = Duration::from_secs(3);
 const SERVER_FILE: &str = "astryx-server.txt";

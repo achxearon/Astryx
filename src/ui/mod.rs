@@ -4,7 +4,7 @@
 use super::*;
 
 mod blackhole;
-pub(crate) use blackhole::{BlackHole, LOGO};
+pub(crate) use blackhole::BlackHole;
 mod detail;
 mod help;
 mod intro;

@@ -73,7 +73,7 @@ impl NebulaApp {
             });
 
         // The logo sits on a rounded tab that reaches past the bar.
-        let tab = Rect::from_min_size(screen.min, Vec2::new(44.0, 54.0) * s);
+        let tab = Rect::from_min_size(screen.min, Vec2::new(64.0, 54.0) * s);
         egui::Area::new(egui::Id::new("logo-tab"))
             .order(egui::Order::Middle)
             .fixed_pos(screen.min)
@@ -83,10 +83,10 @@ impl NebulaApp {
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text("Account");
                 let hover = motion::hover_t(ui.ctx(), response.id, response.hovered());
-                let round = Rounding { nw: 0.0, ne: 0.0, sw: 0.0, se: 0.0 };
+                let round = Rounding { nw: 0.0, ne: 0.0, sw: 0.0, se: 22.0 * s };
                 ui.painter().rect_filled(tab, round, Color32::BLACK);
                 let tex = ui_texture(ui.ctx(), "logo", include_bytes!("../../assets/ui/logo.png"));
-                let logo = Rect::from_center_size(screen.min + Vec2::new(22.0, 28.0) * s, Vec2::splat((40.0 + 3.0 * hover) * s));
+                let logo = Rect::from_center_size(screen.min + Vec2::new(31.0, 27.0) * s, Vec2::splat((56.0 + 4.0 * hover) * s));
                 let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 ui.painter().image(tex.id(), logo, uv, Color32::WHITE);
                 if response.clicked() {

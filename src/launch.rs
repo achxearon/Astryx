@@ -132,7 +132,7 @@ pub struct LaunchPlan {
     pub width: u32,
     pub height: u32,
     /// Server to connect to as soon as the game has loaded.
-    pub join_server: Option<String>,
+    pub join: Option<Join>,
 }
 
 static DATA_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -629,7 +629,7 @@ pub fn install_into(
         minecraft_arguments: meta.minecraft_arguments.clone(),
         width: 854,
         height: 480,
-        join_server: None,
+        join: None,
     })
 }
 
@@ -695,6 +695,14 @@ fn split_legacy(arguments: &str) -> Vec<String> {
         .split_whitespace()
         .map(str::to_string)
         .collect()
+}
+
+/// Where a launch goes straight to after loading.
+#[derive(Debug, Clone)]
+pub enum Join {
+    Server(String),
+    /// Folder name in `saves`.
+    World(String),
 }
 
 /// Minecraft 1.20 and later use Quick Play; older versions take `--server`.
@@ -797,8 +805,11 @@ pub fn launch(plan: &LaunchPlan) -> Result<Child> {
     if plan.fullscreen {
         game_args.push("--fullscreen".to_string());
     }
-    if let Some(address) = &plan.join_server {
-        game_args.extend(join_args(address, plan.arguments.as_ref()));
+    match &plan.join {
+        Some(Join::Server(address)) => game_args.extend(join_args(address, plan.arguments.as_ref())),
+        // Quick Play; every version Astryx offers has it.
+        Some(Join::World(name)) => game_args.extend(["--quickPlaySingleplayer".to_string(), name.clone()]),
+        None => {}
     }
     cmd.args(&game_args);
     cmd.current_dir(&plan.game_dir);

@@ -157,8 +157,8 @@ impl Art {
             if let Some(img) = embedded.or_else(cached).or_else(|| fetch(&version, key, &path)) {
                 let full = to_color(&img.to_rgba8());
                 let small = img
-                    .resize_exact(192, 108, image::imageops::FilterType::Triangle)
-                    .blur(4.0)
+                    .resize_exact(480, 270, image::imageops::FilterType::Triangle)
+                    .blur(2.5)
                     .to_rgba8();
                 let _ = tx.send((key, full, to_color(&small)));
                 ctx.request_repaint();
@@ -171,6 +171,14 @@ impl Art {
             return None;
         }
         self.textures.get(key_for(version))
+    }
+
+    /// The softened copy of the art, used behind the window.
+    pub fn get_blurred(&self, version: &str) -> Option<&egui::TextureHandle> {
+        if !self.enabled {
+            return None;
+        }
+        self.blurred.get(key_for(version))
     }
 
 }

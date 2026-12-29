@@ -825,11 +825,9 @@ impl eframe::App for NebulaApp {
 
         let previous_page = self.page;
 
-        if self.page == Page::Home {
-            self.paint_home_art(ctx);
-        }
+        self.paint_home_art(ctx);
+        self.side_bar(ctx);
         self.bottom_bar(ctx);
-        self.top_bar(ctx);
         self.launch_panel(ctx);
         self.blackhole_overlay(ctx);
 

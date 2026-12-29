@@ -123,7 +123,7 @@ impl NebulaApp {
         let hello = greeting(chrono::Local::now().hour());
         // Wake up once a minute so an idle window still changes the greeting.
         ctx.request_repaint_after(std::time::Duration::from_secs(60));
-        title(&painter, hello, top(92.0, 36.0), 22.0 * s, 700.0 * s);
+        title(&painter, hello, top(92.0, 38.0), 16.0 * s, 700.0 * s);
         title(&painter, &player, top(115.0, 59.0), 40.0 * s, 700.0 * s);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),

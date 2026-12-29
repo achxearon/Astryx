@@ -52,7 +52,7 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 ## Features
 
-- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts page, opened from the avatar in the top bar. Offline accounts work in singleplayer and on offline-mode servers only.
+- **Accounts:** multiple Microsoft accounts and offline accounts, managed from the Accounts page, opened from the logo at the top of the side bar. Offline accounts work in singleplayer and on offline-mode servers only.
 - **Skins:** preview and change your skin (classic or slim) and cape, and keep a library of skins to switch between. Found on the Skins page, with a 3D preview of your player. Needs a Microsoft account.
 - **Versions:** Minecraft 1.21.11 and newer, including the latest releases.
 - **Loaders:** Fabric, Quilt, NeoForge and Forge, using the exact loader version a modpack requests.
@@ -64,10 +64,11 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 - **Shader packs:** browse and install shader packs from Modrinth and CurseForge into an instance's `shaderpacks` folder.
 - **Packs tab:** enable, disable, reorder and remove resource packs, and list or remove shader packs, from the instance view.
 - **Worlds tab:** see each world's size and when it was last played, back it up to a zip, restore a backup or delete the world.
+- **Servers tab:** edit an instance's server list and press **Join** to start the game connected to that server.
 - **Playtime:** tracked per instance and shown on the instance page.
 - **Modpacks:** import `.mrpack` files from disk or URL, including drag-and-drop onto the window. Each pack becomes its own instance with its loader, mods, configs and overrides.
 - **Discord Rich Presence:** shows the launcher, or the instance and Minecraft version you are playing. It can stay active after the launcher closes. Both options are in Settings.
-- **Main menu:** art from the selected installation fills the window, with a vignette and mouse parallax. Launch from under the title, and pick from a row of installations, last used first. Click a card to open its page.
+- **Main menu:** a greeting for the time of day, a **Play** button, and a row of instance cards along the bottom, last used first. Click a card to select it, double-click to launch, right-click to manage it. The **+** card creates a new instance.
 - **Launch animation:** a pixel-art black hole plays while the game starts, then pulls the launcher window in when the game window opens. It can be turned off in Settings.
 - **Settings:** accent colour, UI scale, mod card size, background glow, cover art, Java, memory and window options.
 - **Reliable downloads:** SHA-1 and size checks, retries, and clear error messages.
@@ -76,7 +77,7 @@ Astryx checks for new releases when it starts. When one is available, an **Updat
 
 ## Design
 
-Dark and minimal, with square corners, full-window version art on the main menu, an adjustable accent colour and a pixel-art black hole as the brand mark. A top bar switches between Home, Browse, Skins, Patch notes, Settings and Help.
+Dark and minimal: a black side bar, a rounded main panel with a soft glow from the selected version\'s art, purple highlights and smooth transitions. The side bar switches between Home, Skins, Browse, Patch notes, Settings and Help.
 
 ## CurseForge and cover art
 

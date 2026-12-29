@@ -128,24 +128,6 @@ pub(crate) fn logo() -> egui::ColorImage {
     render(LOGO, 1.0, 1.2, None)
 }
 
-/// The logo on a dark square, upscaled by `scale`, as RGBA bytes.
-pub(crate) fn icon_rgba(scale: usize) -> Vec<u8> {
-    const BG: [u8; 3] = [12, 8, 24];
-    let logo = logo();
-    let size = LOGO * scale;
-    let mut rgba = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let c = logo.pixels[y / scale * LOGO + x / scale];
-            // `Color32` is premultiplied by its alpha.
-            let k = 1.0 - c.a() as f32 / 255.0;
-            let over = |v: u8, b: u8| (v as f32 + b as f32 * k).min(255.0) as u8;
-            rgba.extend([over(c.r(), BG[0]), over(c.g(), BG[1]), over(c.b(), BG[2]), 255]);
-        }
-    }
-    rgba
-}
-
 /// `flow` moves the falling particles; `None` leaves them out.
 #[allow(non_snake_case)]
 fn render(W: usize, scale: f32, spin: f32, flow: Option<f32>) -> egui::ColorImage {
@@ -460,15 +442,5 @@ mod tests {
         let moved = |r: f32| 1.0 - (fall(c + Vec2::new(r, 0.0), c, reach, 0.3).0 - c).length() / r;
         assert!(moved(60.0) > 0.15, "near the hole it has already moved in");
         assert!(moved(480.0) < 0.02, "the edge has barely moved");
-    }
-
-    /// Rewrites `assets/icon.png` from the logo: `cargo test write_icon -- --ignored`.
-    #[test]
-    #[ignore]
-    fn write_icon() {
-        image::RgbaImage::from_raw(256, 256, super::icon_rgba(256 / super::LOGO))
-            .unwrap()
-            .save(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icon.png"))
-            .unwrap();
     }
 }

@@ -102,11 +102,9 @@ enum DetailTab {
     Settings,
 }
 
-/// Window icon: the 10x10 spiral galaxy used as the brand mark, scaled up.
+/// Window icon, the same logo as the side bar.
 fn app_icon() -> egui::IconData {
-    const SCALE: usize = 4;
-    let side = (ui::LOGO * SCALE) as u32;
-    egui::IconData { rgba: ui::icon_rgba(SCALE), width: side, height: side }
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("bundled icon")
 }
 
 fn main() -> eframe::Result<()> {

@@ -234,8 +234,8 @@ impl NebulaApp {
         // The player's head, top right, opens the accounts page.
         self.update_head(ctx);
         let rect = Rect::from_min_max(
-            egui::pos2(screen.right() - 68.0 * s, screen.top() + 28.0 * s),
-            egui::pos2(screen.right() - 28.0 * s, screen.top() + 68.0 * s),
+            egui::pos2(screen.right() - 56.0 * s, screen.top() + 28.0 * s),
+            egui::pos2(screen.right() - 28.0 * s, screen.top() + 56.0 * s),
         );
         let account = ui
             .interact(rect, egui::Id::new("home-head"), Sense::click())

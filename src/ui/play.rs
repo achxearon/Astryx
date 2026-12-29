@@ -2,6 +2,7 @@
 //! a Play button and a row of art cards along the bottom.
 
 use super::*;
+use chrono::Timelike;
 
 const CARD_W: f32 = 220.0;
 const CARD_H: f32 = 124.0;
@@ -17,6 +18,15 @@ fn selected_id() -> egui::Id {
 fn loader_label(inst: &instance::InstanceSummary) -> String {
     let mut chars = inst.loader.chars();
     chars.next().map_or_else(|| "Vanilla".to_string(), |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The greeting for an hour of the day (0-23).
+fn greeting(hour: u32) -> &'static str {
+    match hour {
+        5..=11 => "GOOD MORNING",
+        12..=17 => "GOOD AFTERNOON",
+        _ => "GOOD EVENING",
+    }
 }
 
 /// Draws a title line whose capitals are `cap` high with their top left at `pos`,
@@ -110,7 +120,10 @@ impl NebulaApp {
         let (mut pick, mut launch) = (None, None);
 
         let player = self.session.as_ref().map_or_else(|| "PLAYER".to_string(), |v| v.name.to_uppercase());
-        title(&painter, "WELCOME BACK", top(92.0, 36.0), 22.0 * s, 700.0 * s);
+        let hello = greeting(chrono::Local::now().hour());
+        // Wake up once a minute so an idle window still changes the greeting.
+        ctx.request_repaint_after(std::time::Duration::from_secs(60));
+        title(&painter, hello, top(92.0, 36.0), 22.0 * s, 700.0 * s);
         title(&painter, &player, top(115.0, 59.0), 40.0 * s, 700.0 * s);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),

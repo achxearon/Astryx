@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 const SIZE: usize = 120;
-pub(crate) const LOGO: usize = 32;
 const GROW: f32 = 1.4;
 const OUT: f32 = 0.8;
 /// Length of the ending when the window is pulled in with it.
@@ -121,11 +120,6 @@ fn ramp(i: f32, acc: Color32, dim: Color32) -> Color32 {
         }
     }
     Color32::WHITE
-}
-
-/// The still black hole used as the brand icon, `LOGO` pixels square.
-pub(crate) fn logo() -> egui::ColorImage {
-    render(LOGO, 1.0, 1.2, None)
 }
 
 /// `flow` moves the falling particles; `None` leaves them out.

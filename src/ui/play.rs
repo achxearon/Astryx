@@ -231,6 +231,24 @@ impl NebulaApp {
             self.dash_ui(ui, ctx, inst);
         }
 
+        // The player's head, top right, opens the accounts page.
+        self.update_head(ctx);
+        let rect = Rect::from_min_max(
+            egui::pos2(screen.right() - 68.0 * s, screen.top() + 28.0 * s),
+            egui::pos2(screen.right() - 28.0 * s, screen.top() + 68.0 * s),
+        );
+        let account = ui
+            .interact(rect, egui::Id::new("home-head"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Accounts");
+        let hover = motion::hover_t(ctx, account.id, account.hovered());
+        let initial = self.session.as_ref().and_then(|v| v.name.chars().next()).map_or_else(|| "?".to_string(), |c| c.to_uppercase().to_string());
+        paint_head(ui, &self.head, rect, &initial);
+        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0 * s, lerp_color(Color32::from_white_alpha(40), PURPLE, hover)));
+        if account.clicked() {
+            self.page = Page::Account;
+        }
+
         // "Your Instances", with the second word in the accent colour.
         let font = FontId::new(24.0 * s, egui::FontFamily::Name("title".into()));
         let used = painter.text(bottom(54.0, 578.0), Align2::LEFT_CENTER, "Your ", font.clone(), Color32::WHITE);

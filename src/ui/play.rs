@@ -3,6 +3,8 @@
 use super::*;
 use chrono::Timelike;
 
+/// Home keeps this purple whatever accent colour is set.
+const PURPLE: Color32 = Color32::from_rgb(167, 139, 250);
 const CARD_W: f32 = 220.0;
 const CARD_H: f32 = 124.0;
 /// Distance between the left edges of two cards.
@@ -175,7 +177,7 @@ impl NebulaApp {
         let (p, rise) = line(0, "hello");
         title(&p, hello, top(72.0, 40.0) + rise, 18.0 * s, 700.0 * s, Color32::WHITE);
         let (p, rise) = line(1, "player");
-        title(&p, &player, top(72.0, 66.0) + rise, 38.0 * s, 700.0 * s, accent());
+        title(&p, &player, top(72.0, 66.0) + rise, 38.0 * s, 700.0 * s, PURPLE);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),
             None => "Press play to create an installation".to_string(),
@@ -190,7 +192,7 @@ impl NebulaApp {
             .interact(rect, egui::Id::new("home-play"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let hover = motion::hover_t(ctx, play.id, play.hovered());
-        painter.rect_filled(rect.expand(1.5 * hover * s), round, lerp_color(accent(), Color32::WHITE, 0.15 * hover));
+        painter.rect_filled(rect.expand(1.5 * hover * s), round, lerp_color(PURPLE, Color32::WHITE, 0.15 * hover));
         let ink = if self.is_any_launch_active() { MUTED } else { Color32::BLACK };
         painter.add(egui::Shape::convex_polygon(
             vec![top(118.0, 148.0), top(128.0, 154.0), top(118.0, 160.0)],
@@ -228,7 +230,7 @@ impl NebulaApp {
         // "Your Instances", with the second word in the accent colour.
         let font = FontId::new(24.0 * s, egui::FontFamily::Name("title".into()));
         let used = painter.text(bottom(54.0, 578.0), Align2::LEFT_CENTER, "Your ", font.clone(), Color32::WHITE);
-        painter.text(egui::pos2(used.right(), used.center().y), Align2::LEFT_CENTER, "Instances", font, accent());
+        painter.text(egui::pos2(used.right(), used.center().y), Align2::LEFT_CENTER, "Instances", font, PURPLE);
 
         // Art cards, the last used first. The mouse wheel moves along the row.
         let mut instances = self.instances.clone();
@@ -280,7 +282,7 @@ impl NebulaApp {
                 picture(&p, tex, rect, uv, round, Color32::WHITE);
             }
             if dir.as_ref() == Some(&inst.dir) {
-                p.rect_stroke(rect, round, Stroke::new(2.0 * s, accent()));
+                p.rect_stroke(rect, round, Stroke::new(2.0 * s, PURPLE));
             }
             // Name and version on a dark strip; long names are cut at the card's edge.
             let strip = Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 38.0 * s), rect.max);

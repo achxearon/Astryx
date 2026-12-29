@@ -237,7 +237,7 @@ impl NebulaApp {
         }
 
         if let (Some(ip), Some(dir)) = (join, path.file_name()) {
-            self.start_instance_joining(dir.to_string_lossy().into_owned(), Some(ip), ctx.clone());
+            self.start_instance_joining(dir.to_string_lossy().into_owned(), Some(launch::Join::Server(ip)), ctx.clone());
         }
 
         match action {

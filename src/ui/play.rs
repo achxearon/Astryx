@@ -227,6 +227,10 @@ impl NebulaApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
 
+        if let Some(inst) = &selected {
+            self.dash_ui(ui, ctx, inst);
+        }
+
         // "Your Instances", with the second word in the accent colour.
         let font = FontId::new(24.0 * s, egui::FontFamily::Name("title".into()));
         let used = painter.text(bottom(54.0, 578.0), Align2::LEFT_CENTER, "Your ", font.clone(), Color32::WHITE);

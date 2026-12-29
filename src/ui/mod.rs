@@ -4,6 +4,8 @@
 use super::*;
 
 mod blackhole;
+mod dash;
+pub(crate) use dash::Dash;
 pub(crate) use blackhole::BlackHole;
 mod detail;
 mod help;

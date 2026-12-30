@@ -334,13 +334,13 @@ impl NebulaApp {
             .show(ctx, |ui| {
                 ui.set_min_width(440.0);
                 ui.label(
-                    RichText::new("Modrinth .mrpack file or URL")
+                    RichText::new("Modrinth, CurseForge or Prism pack: file, folder or URL")
                         .color(MUTED)
                         .size(11.0),
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.import_path)
-                        .hint_text("/path/to/pack.mrpack")
+                        .hint_text("/path/to/pack.mrpack or .zip")
                         .desired_width(f32::INFINITY),
                 );
                 ui.add_space(4.0);
@@ -363,10 +363,20 @@ impl NebulaApp {
                     }
                 });
                 ui.add_space(4.0);
-                ui.small("You can also drag a .mrpack file onto the window.");
-                ui.small(
-                    "CurseForge .zip packs are not supported yet; importing those needs an API key.",
-                );
+                ui.small("You can also drag a pack file onto the window.");
+                ui.small("CurseForge packs need a CurseForge API key.");
+                let prism = crate::modpack::prism_instances();
+                if !prism.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Prism instances on this computer").color(MUTED).size(11.0));
+                    egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                        for (name, path) in &prism {
+                            if ui.selectable_label(false, name).clicked() {
+                                self.import_path = path.to_string_lossy().to_string();
+                            }
+                        }
+                    });
+                }
             });
 
         if browse {

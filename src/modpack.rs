@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::{instance, launch, loader, mojang};
+use crate::{curseforge, instance, launch, loader, mojang};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Deserialize)]
@@ -46,6 +46,8 @@ pub struct ImportedPack {
     pub mc_version: String,
     pub loader: String,
     pub loader_version: String,
+    /// Files the user has to download by hand.
+    pub manual: usize,
 }
 
 fn set_progress(progress: &Mutex<String>, msg: String) {
@@ -61,7 +63,7 @@ fn is_url(source: &str) -> bool {
 fn resolve_source(source: &str, progress: &Mutex<String>) -> Result<PathBuf> {
     if !is_url(source) {
         let path = PathBuf::from(source);
-        if !path.is_file() {
+        if !path.is_file() && !path.join("mmc-pack.json").is_file() {
             bail!("modpack file not found: {}", path.display());
         }
         return Ok(path);
@@ -111,26 +113,147 @@ fn sha1_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn read_index(archive: &mut zip::ZipArchive<fs::File>) -> Result<PackIndex> {
-    let has_modrinth = archive.by_name("modrinth.index.json").is_ok();
-    if !has_modrinth {
-        let has_curseforge = archive.by_name("manifest.json").is_ok();
-        if has_curseforge {
-            bail!(
-                "this is a CurseForge modpack. CurseForge import needs an API key and is not supported yet; use a Modrinth .mrpack pack."
-            );
-        }
-        bail!("not a modpack: missing modrinth.index.json");
-    }
-
-    let mut entry = archive
-        .by_name("modrinth.index.json")
-        .context("failed to read modrinth.index.json")?;
+fn read_text(archive: &mut zip::ZipArchive<fs::File>, name: &str) -> Result<String> {
     let mut text = String::new();
-    entry
+    archive
+        .by_name(name)
+        .with_context(|| format!("failed to read {name}"))?
         .read_to_string(&mut text)
-        .context("failed to read modpack index")?;
+        .with_context(|| format!("failed to read {name}"))?;
+    Ok(text)
+}
+
+fn read_index(archive: &mut zip::ZipArchive<fs::File>) -> Result<PackIndex> {
+    let text = read_text(archive, "modrinth.index.json")?;
     serde_json::from_str(&text).context("failed to parse modpack index")
+}
+
+#[derive(Deserialize)]
+struct CurseManifest {
+    #[serde(default)]
+    name: String,
+    minecraft: CurseMinecraft,
+    #[serde(default)]
+    files: Vec<CurseEntry>,
+    #[serde(default)]
+    overrides: String,
+}
+
+#[derive(Deserialize)]
+struct CurseMinecraft {
+    version: String,
+    #[serde(rename = "modLoaders", default)]
+    loaders: Vec<CurseLoader>,
+}
+
+#[derive(Deserialize)]
+struct CurseLoader {
+    id: String,
+    #[serde(default)]
+    primary: bool,
+}
+
+#[derive(Deserialize)]
+struct CurseEntry {
+    #[serde(rename = "fileID")]
+    file_id: u64,
+}
+
+/// Splits a CurseForge loader id such as `fabric-0.16.0`.
+fn curse_loader(id: &str) -> (&'static str, String) {
+    let (kind, version) = id.split_once('-').unwrap_or((id, ""));
+    let label = match kind {
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
+        "fabric" => "Fabric",
+        "quilt" => "Quilt",
+        _ => return ("Vanilla", String::new()),
+    };
+    (label, version.to_string())
+}
+
+/// A Prism (or MultiMC) instance, as a folder or an exported zip.
+#[derive(Debug, PartialEq)]
+struct PrismPack {
+    name: String,
+    mc_version: String,
+    loader: &'static str,
+    loader_version: String,
+}
+
+fn parse_prism(components: &str, cfg: &str, fallback: &str) -> Result<PrismPack> {
+    let json: serde_json::Value = serde_json::from_str(components).context("failed to parse mmc-pack.json")?;
+    let mut mc_version = String::new();
+    let (mut loader, mut loader_version) = ("Vanilla", String::new());
+    for component in json["components"].as_array().into_iter().flatten() {
+        let version = component["version"].as_str().unwrap_or_default().to_string();
+        let label = match component["uid"].as_str().unwrap_or_default() {
+            "net.minecraft" => {
+                mc_version = version;
+                continue;
+            }
+            "net.fabricmc.fabric-loader" => "Fabric",
+            "org.quiltmc.quilt-loader" => "Quilt",
+            "net.minecraftforge" => "Forge",
+            "net.neoforged" => "NeoForge",
+            _ => continue,
+        };
+        loader = label;
+        loader_version = version;
+    }
+    if mc_version.is_empty() {
+        bail!("Prism instance does not specify a Minecraft version");
+    }
+    let name = cfg
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("name="))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(fallback)
+        .to_string();
+    Ok(PrismPack { name, mc_version, loader, loader_version })
+}
+
+/// Instances found in the usual Prism folders, as (name, folder).
+pub fn prism_instances() -> Vec<(String, PathBuf)> {
+    let mut roots = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        roots.push(home.join(".local/share/PrismLauncher/instances"));
+        roots.push(home.join(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances"));
+    }
+    if let Some(data) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        roots.push(data.join("PrismLauncher/instances"));
+    }
+    let mut found: Vec<(String, PathBuf)> = roots
+        .iter()
+        .filter_map(|root| fs::read_dir(root).ok())
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().join("mmc-pack.json").is_file())
+        .map(|entry| (entry.file_name().to_string_lossy().to_string(), entry.path()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Copies a folder, leaving out symlinks.
+fn copy_tree(from: &Path, to: &Path, cancel: &AtomicBool) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("import cancelled");
+        }
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let out = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &out, cancel)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &out)
+                .with_context(|| format!("failed to copy {}", entry.path().display()))?;
+        }
+    }
+    Ok(())
 }
 
 fn download_file_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
@@ -210,17 +333,14 @@ fn download_pack_files(
 fn extract_overrides(
     archive: &mut zip::ZipArchive<fs::File>,
     dest: &Path,
+    prefixes: &[String],
     progress: &Mutex<String>,
 ) -> Result<()> {
     let mut count = 0usize;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).context("failed to read archive entry")?;
         let name = entry.name().to_string();
-        let stripped = if let Some(rest) = name.strip_prefix("overrides/") {
-            rest
-        } else if let Some(rest) = name.strip_prefix("client-overrides/") {
-            rest
-        } else {
+        let Some(stripped) = prefixes.iter().find_map(|p| name.strip_prefix(p.as_str())) else {
             continue;
         };
         if stripped.is_empty() {
@@ -265,33 +385,163 @@ fn detect_loader(deps: &HashMap<String, String>) -> (&'static str, String) {
 
 pub fn import(
     source: &str,
+    cf_key: &str,
     progress: &Arc<Mutex<String>>,
     cancel: Arc<AtomicBool>,
 ) -> Result<ImportedPack> {
     let path = resolve_source(source, progress)?;
     set_progress(progress, "Reading modpack...".to_string());
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Modpack".to_string());
+
+    if path.is_dir() {
+        return import_prism_dir(&path, &stem, progress, cancel);
+    }
 
     let file = fs::File::open(&path)
         .with_context(|| format!("failed to open {}", path.display()))?;
     let mut archive = zip::ZipArchive::new(file).context("failed to read modpack archive")?;
-    let index = read_index(&mut archive)?;
 
+    if archive.by_name("modrinth.index.json").is_ok() {
+        return import_modrinth(&mut archive, &stem, progress, cancel);
+    }
+    let prism_root = archive
+        .file_names()
+        .find_map(|name| name.strip_suffix("mmc-pack.json"))
+        .map(str::to_string);
+    if let Some(root) = prism_root {
+        return import_prism_zip(&mut archive, &root, &stem, progress, cancel);
+    }
+    if archive.by_name("manifest.json").is_ok() {
+        return import_curseforge(&mut archive, cf_key, &stem, progress, cancel);
+    }
+    bail!("not a Modrinth, CurseForge or Prism pack");
+}
+
+fn import_modrinth(
+    archive: &mut zip::ZipArchive<fs::File>,
+    stem: &str,
+    progress: &Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+) -> Result<ImportedPack> {
+    let index = read_index(archive)?;
     let mc_version = index
         .dependencies
         .get("minecraft")
         .cloned()
         .context("modpack does not specify a Minecraft version")?;
-    let (loader_label, requested_loader) = detect_loader(&index.dependencies);
+    let (loader, loader_version) = detect_loader(&index.dependencies);
+    let name = if index.name.trim().is_empty() { stem } else { index.name.trim() };
+    let spec = PrismPack { name: name.to_string(), mc_version, loader, loader_version };
+    create(spec, true, progress, cancel.clone(), |dest| {
+        set_progress(progress, "Downloading modpack files...".to_string());
+        download_pack_files(&index, dest, progress, &cancel)?;
+        set_progress(progress, "Extracting modpack overrides...".to_string());
+        let prefixes = ["overrides/".to_string(), "client-overrides/".to_string()];
+        extract_overrides(archive, dest, &prefixes, progress)?;
+        Ok(String::new())
+    })
+}
 
-    let fallback_name = path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Modpack".to_string());
-    let display_name = if index.name.trim().is_empty() {
-        fallback_name
-    } else {
-        index.name.trim().to_string()
+fn import_curseforge(
+    archive: &mut zip::ZipArchive<fs::File>,
+    cf_key: &str,
+    stem: &str,
+    progress: &Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+) -> Result<ImportedPack> {
+    let text = read_text(archive, "manifest.json")?;
+    let manifest: CurseManifest = serde_json::from_str(&text).context("failed to parse manifest.json")?;
+    let loader_id = manifest
+        .minecraft
+        .loaders
+        .iter()
+        .find(|l| l.primary)
+        .or_else(|| manifest.minecraft.loaders.first())
+        .map(|l| l.id.as_str())
+        .unwrap_or_default();
+    let (loader, loader_version) = curse_loader(loader_id);
+    let name = if manifest.name.trim().is_empty() { stem } else { manifest.name.trim() };
+    let spec = PrismPack {
+        name: name.to_string(),
+        mc_version: manifest.minecraft.version.clone(),
+        loader,
+        loader_version,
     };
+    // Resolved first, so a missing or rejected key leaves no half-made instance.
+    set_progress(progress, "Asking CurseForge for the pack files...".to_string());
+    let ids: Vec<u64> = manifest.files.iter().map(|f| f.file_id).collect();
+    let files = curseforge::pack_files(cf_key, &ids)?;
+    let folder = if manifest.overrides.is_empty() { "overrides" } else { &manifest.overrides };
+    let prefixes = [format!("{}/", folder.trim_end_matches('/'))];
+
+    create(spec, true, progress, cancel.clone(), |dest| {
+        let manual = curseforge::download_pack(cf_key, &files, dest, progress, &cancel)?;
+        set_progress(progress, "Extracting modpack overrides...".to_string());
+        extract_overrides(archive, dest, &prefixes, progress)?;
+        Ok(if manual.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "These authors block third-party downloads. Download each file yourself:\n{}",
+                manual.join("\n")
+            )
+        })
+    })
+}
+
+fn import_prism_dir(
+    path: &Path,
+    stem: &str,
+    progress: &Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+) -> Result<ImportedPack> {
+    let components = fs::read_to_string(path.join("mmc-pack.json")).context("failed to read mmc-pack.json")?;
+    let cfg = fs::read_to_string(path.join("instance.cfg")).unwrap_or_default();
+    let spec = parse_prism(&components, &cfg, stem)?;
+    let game = [".minecraft", "minecraft"]
+        .iter()
+        .map(|name| path.join(name))
+        .find(|dir| dir.is_dir());
+    create(spec, false, progress, cancel.clone(), |dest| {
+        if let Some(game) = &game {
+            set_progress(progress, "Copying the Prism instance...".to_string());
+            copy_tree(game, dest, &cancel)?;
+        }
+        Ok(String::new())
+    })
+}
+
+fn import_prism_zip(
+    archive: &mut zip::ZipArchive<fs::File>,
+    root: &str,
+    stem: &str,
+    progress: &Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+) -> Result<ImportedPack> {
+    let components = read_text(archive, &format!("{root}mmc-pack.json"))?;
+    let cfg = read_text(archive, &format!("{root}instance.cfg")).unwrap_or_default();
+    let spec = parse_prism(&components, &cfg, stem)?;
+    let prefixes = [format!("{root}.minecraft/"), format!("{root}minecraft/")];
+    create(spec, false, progress, cancel, |dest| {
+        set_progress(progress, "Extracting the Prism instance...".to_string());
+        extract_overrides(archive, dest, &prefixes, progress)?;
+        Ok(String::new())
+    })
+}
+
+/// Installs the game and loader, makes the instance, then lets `fill` add its files.
+/// `fill` returns notes to keep on the instance.
+fn create(
+    spec: PrismPack,
+    modpack: bool,
+    progress: &Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+    fill: impl FnOnce(&Path) -> Result<String>,
+) -> Result<ImportedPack> {
+    let PrismPack { name: display_name, mc_version, loader: loader_label, loader_version: requested_loader } = spec;
 
     set_progress(
         progress,
@@ -329,22 +579,18 @@ pub fn import(
     );
     launch::install_into(&merged, &dir, progress.clone(), cancel.clone())?;
 
-    set_progress(progress, "Downloading modpack files...".to_string());
-    download_pack_files(&index, &dest, progress, &cancel)?;
-
-    set_progress(progress, "Extracting modpack overrides...".to_string());
-    extract_overrides(&mut archive, &dest, progress)?;
+    let notes = fill(&dest)?;
 
     let meta = instance::InstanceMeta {
         name: display_name.clone(),
         mc_version: mc_version.clone(),
         loader: loader_label.to_string(),
         loader_version: resolved_loader.clone(),
-        modpack: Some(display_name.clone()),
+        modpack: modpack.then(|| display_name.clone()),
         version_url: entry.url.clone(),
         java_path: None,
         memory_mb: None,
-        notes: String::new(),
+        notes: notes.clone(),
         jvm_args: String::new(),
         width: None,
         height: None,
@@ -352,7 +598,11 @@ pub fn import(
     };
     instance::save(&dest, &meta)?;
 
-    set_progress(progress, format!("Imported {display_name}."));
+    let blocked = notes.lines().count().saturating_sub(1);
+    set_progress(progress, match blocked {
+        0 => format!("Imported {display_name}."),
+        n => format!("Imported {display_name}. {n} files need a manual download: see the instance notes."),
+    });
 
     Ok(ImportedPack {
         dir,
@@ -360,6 +610,7 @@ pub fn import(
         mc_version,
         loader: loader_label.to_string(),
         loader_version: resolved_loader,
+        manual: blocked,
     })
 }
 
@@ -369,6 +620,14 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn reads_prism_and_curseforge_loaders() {
+        let json = r#"{"components":[{"uid":"net.minecraft","version":"1.21.11"},{"uid":"net.fabricmc.fabric-loader","version":"0.17.0"}]}"#;
+        let pack = parse_prism(json, "[General]\nname=My Pack\n", "x").unwrap();
+        assert_eq!((pack.name.as_str(), pack.mc_version.as_str(), pack.loader), ("My Pack", "1.21.11", "Fabric"));
+        assert_eq!(curse_loader("neoforge-21.1.5"), ("NeoForge", "21.1.5".to_string()));
+    }
 
     fn count_jars(dir: &Path) -> usize {
         fs::read_dir(dir)
@@ -415,7 +674,7 @@ mod tests {
 
         let progress = Arc::new(Mutex::new(String::new()));
         let cancel = Arc::new(AtomicBool::new(false));
-        let pack = import(pack_path, &progress, cancel).expect("import modpack");
+        let pack = import(pack_path, "", &progress, cancel).expect("import modpack");
         assert_eq!(pack.mc_version, "1.21.11");
         assert_eq!(pack.loader, "Fabric");
         assert!(!pack.loader_version.is_empty());

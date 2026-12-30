@@ -123,6 +123,120 @@ fn get<T: for<'de> Deserialize<'de>>(
         .context("failed to parse CurseForge response")
 }
 
+/// One file of a CurseForge modpack.
+pub struct PackFile {
+    mod_id: u64,
+    name: String,
+    url: Option<String>,
+    sha1: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CfPackFile {
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(flatten)]
+    file: CfFile,
+}
+
+#[derive(Deserialize)]
+struct CfProject {
+    id: u64,
+    #[serde(rename = "classId", default)]
+    class_id: u32,
+    #[serde(default)]
+    slug: String,
+}
+
+fn post<T: for<'de> Deserialize<'de>>(client: &reqwest::blocking::Client, url: &str, body: serde_json::Value) -> Result<T> {
+    let resp = client.post(url).json(&body).send().context("CurseForge request failed")?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        bail!("CurseForge rejected the API key. Check it in Settings.");
+    }
+    resp.error_for_status()
+        .context("CurseForge returned an error")?
+        .json()
+        .context("failed to parse CurseForge response")
+}
+
+pub fn pack_files(key: &str, file_ids: &[u64]) -> Result<Vec<PackFile>> {
+    let client = client(key)?;
+    if file_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let page: Page<Vec<CfPackFile>> =
+        post(&client, &format!("{API}/mods/files"), serde_json::json!({ "fileIds": file_ids }))?;
+    if page.data.len() < file_ids.len() {
+        bail!("CurseForge no longer has some files of this pack");
+    }
+    Ok(page
+        .data
+        .into_iter()
+        .map(|f| PackFile {
+            mod_id: f.mod_id,
+            name: f.file.file_name,
+            url: f.file.download_url,
+            sha1: f.file.hashes.into_iter().find(|h| h.algo == 1).map(|h| h.value),
+        })
+        .collect())
+}
+
+/// Downloads the files into their folders. Returns those whose authors only allow manual downloads.
+pub fn download_pack(
+    key: &str,
+    files: &[PackFile],
+    dest: &Path,
+    progress: &Mutex<String>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<String>> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<u64> = files.iter().map(|f| f.mod_id).collect();
+    let projects: Page<Vec<CfProject>> =
+        post(&client(key)?, &format!("{API}/mods"), serde_json::json!({ "modIds": ids }))?;
+    let mut manual = Vec::new();
+    for (i, file) in files.iter().enumerate() {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            bail!("import cancelled");
+        }
+        // The name comes from the server, so it must be a bare file name.
+        if Path::new(&file.name).file_name() != Some(std::ffi::OsStr::new(&file.name)) {
+            bail!("unsafe file name in modpack: {}", file.name);
+        }
+        let project = projects.data.iter().find(|p| p.id == file.mod_id);
+        let (folder, page) = match project.map(|p| p.class_id) {
+            Some(CLASS_RESOURCE_PACKS) => ("resourcepacks", "texture-packs"),
+            Some(CLASS_SHADERS) => ("shaderpacks", "shaders"),
+            _ => ("mods", "mc-mods"),
+        };
+        let Some(url) = &file.url else {
+            let slug = project.map(|p| p.slug.as_str()).unwrap_or_default();
+            manual.push(format!(
+                "{} -> {folder}: https://www.curseforge.com/minecraft/{page}/{slug}",
+                file.name
+            ));
+            continue;
+        };
+        if let Ok(mut p) = progress.lock() {
+            *p = format!("Modpack files {}/{}: {}", i + 1, files.len(), file.name);
+        }
+        let dir = dest.join(folder);
+        fs::create_dir_all(&dir)?;
+        let out = dir.join(&file.name);
+        launch::download_file(url, &out)?;
+        if let Some(expected) = &file.sha1 {
+            use sha1::Digest;
+            let actual: String = sha1::Sha1::digest(fs::read(&out)?).iter().map(|b| format!("{b:02x}")).collect();
+            if !actual.eq_ignore_ascii_case(expected) {
+                bail!("checksum mismatch for {}", file.name);
+            }
+        }
+    }
+    Ok(manual)
+}
+
 /// Searches mods; results use `cf:<id>` as project_id so installs can be routed.
 pub fn search(
     key: &str,

@@ -145,6 +145,13 @@ impl NebulaApp {
             );
         });
 
+        section_title(ui, "Instances");
+        setting_toggle(
+            ui,
+            "Share game settings and server list between instances",
+            &mut self.config.share_settings,
+        );
+
         if crate::config::BUNDLED_CF_KEY.is_none_or(str::is_empty) {
             // ----- Services -----------------------------------------------
             section_title(ui, "Services");

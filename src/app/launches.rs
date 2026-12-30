@@ -53,6 +53,7 @@ impl NebulaApp {
         let tx = tx.clone();
         let cancel = self.active_launches[launch_idx].cancel.clone();
         let child_slot = self.active_launches[launch_idx].child.clone();
+        let share = self.config.share_settings;
         thread::spawn(move || {
             modrinth::watch_cancel(cancel.clone());
             let _ = (|| -> Result<()> {
@@ -131,6 +132,12 @@ impl NebulaApp {
                         launch_id,
                         LaunchEvent::Progress("Starting game...".to_string()),
                     ));
+                // A failed sync must not stop the game from starting.
+                if share {
+                    if let Err(e) = crate::shared::sync(&plan.game_dir) {
+                        eprintln!("shared settings: {e:#}");
+                    }
+                }
                     let child = launch::launch(&plan)?;
                     *child_slot.lock().unwrap() = Some(child);
                     playtime::track(plan.game_dir.clone(), child_slot.clone(), {
@@ -214,6 +221,7 @@ impl NebulaApp {
         let tx = tx.clone();
         let cancel = self.active_launches[launch_idx].cancel.clone();
         let child_slot = self.active_launches[launch_idx].child.clone();
+        let share = self.config.share_settings;
         thread::spawn(move || {
             modrinth::watch_cancel(cancel.clone());
             let _ = (|| -> Result<()> {
@@ -286,6 +294,12 @@ impl NebulaApp {
                     launch_id,
                     LaunchEvent::Progress("Starting game...".to_string()),
                 ));
+                // A failed sync must not stop the game from starting.
+                if share {
+                    if let Err(e) = crate::shared::sync(&plan.game_dir) {
+                        eprintln!("shared settings: {e:#}");
+                    }
+                }
                 let child = launch::launch(&plan)?;
                 *child_slot.lock().unwrap() = Some(child);
                 playtime::track(plan.game_dir.clone(), child_slot.clone(), {
@@ -368,6 +382,7 @@ impl NebulaApp {
         let tx = self.launch_sender();
         ctx.request_repaint();
 
+        let cf_key = self.config.cf_key();
         thread::spawn(move || {
             let result = (|| -> Result<String> {
                 if cancel.load(Ordering::Relaxed) {
@@ -375,9 +390,13 @@ impl NebulaApp {
                 }
                 let _ = tx.send((id, LaunchEvent::Progress("Reading modpack...".to_string())));
                 let source = source()?;
-                let pack = modpack::import(&source, &progress, cancel.clone())?;
+                let pack = modpack::import(&source, &cf_key, &progress, cancel.clone())?;
+                let manual = match pack.manual {
+                    0 => String::new(),
+                    n => format!(" {n} files need a manual download: see the instance notes."),
+                };
                 Ok(format!(
-                    "Imported modpack: {} ({} / {} {})",
+                    "Imported modpack: {} ({} / {} {}).{manual}",
                     pack.name, pack.mc_version, pack.loader, pack.loader_version
                 ))
             })();

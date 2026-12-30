@@ -305,6 +305,8 @@ struct NebulaApp {
     mods_instance: Option<String>,
     import_open: bool,
     import_path: String,
+    /// (instance folder, cause, explanation) of a crash not yet dismissed.
+    crash: Option<(String, &'static str, String)>,
     initial_fetch_started: bool,
 
     new_name: String,
@@ -568,6 +570,7 @@ impl NebulaApp {
             mods_instance: None,
             import_open: false,
             import_path: String::new(),
+            crash: None,
             initial_fetch_started: false,
             new_name: String::new(),
             detail_dir: None,
@@ -943,6 +946,7 @@ impl eframe::App for NebulaApp {
 
         self.auth_window(ctx);
         self.offline_window(ctx);
+        self.crash_window(ctx);
 
         if self.import_open {
             self.import_window(ctx);

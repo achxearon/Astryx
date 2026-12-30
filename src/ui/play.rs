@@ -58,11 +58,15 @@ fn title(painter: &egui::Painter, text: &str, pos: egui::Pos2, cap: f32, width: 
 }
 
 /// Right-click actions, which the design has no buttons for.
-fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<String>, new: &mut bool, import: &mut bool) {
+fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<String>, copy: &mut Option<String>, new: &mut bool, import: &mut bool) {
     response.context_menu(|ui| {
         if let Some(dir) = dir {
             if ui.button("Manage").clicked() {
                 *manage = Some(dir.clone());
+                ui.close_menu();
+            }
+            if ui.button("Duplicate").clicked() {
+                *copy = Some(dir.clone());
                 ui.close_menu();
             }
         }
@@ -162,6 +166,7 @@ impl NebulaApp {
         let selected = self.selected_instance(ctx);
         let dir = selected.as_ref().map(|i| i.dir.clone());
         let (mut manage, mut go_new, mut go_import) = (None, false, false);
+        let mut copy: Option<String> = None;
         let (mut pick, mut launch) = (None, None);
 
         let player = self.session.as_ref().map_or_else(|| "Player".to_string(), |v| v.name.clone()).to_uppercase();
@@ -206,7 +211,7 @@ impl NebulaApp {
                 None => go_new = true,
             }
         }
-        actions(&play, dir.as_ref(), &mut manage, &mut go_new, &mut go_import);
+        actions(&play, dir.as_ref(), &mut manage, &mut copy, &mut go_new, &mut go_import);
 
         let rect = Rect::from_min_max(top(212.0, 138.0), top(256.0, 170.0));
         let more = ui
@@ -319,12 +324,22 @@ impl NebulaApp {
             } else if card.clicked() {
                 pick = Some(inst.dir.clone());
             }
-            actions(&card, Some(&inst.dir), &mut manage, &mut go_new, &mut go_import);
+            actions(&card, Some(&inst.dir), &mut manage, &mut copy, &mut go_new, &mut go_import);
             card.on_hover_text("Double-click to launch");
         }
 
         if let Some(dir) = pick {
             ctx.data_mut(|d| d.insert_temp(selected_id(), dir));
+        }
+        if let Some(source) = copy {
+            if self.is_any_launch_active() {
+                self.status = "Wait for the current task to finish, then duplicate.".to_string();
+            } else {
+                let name = self.instances.iter().find(|i| i.dir == source).map_or(source.clone(), |i| i.name.clone());
+                self.world_task(format!("Duplicate {name}"), ctx, move |progress| {
+                    crate::instance::duplicate(&source, progress).map(|_| "Instance duplicated.".to_string())
+                });
+            }
         }
         if let Some(dir) = manage {
             self.open_detail(dir);

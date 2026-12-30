@@ -210,6 +210,32 @@ fn finding(title: &'static str, explanation: impl Into<String>, evidence: Option
     Finding { title, explanation: explanation.into(), evidence: evidence.map(clip) }
 }
 
+/// The mod an error message names, with that line.
+fn suspect_mod<'a>(log: &'a str, crash: &'a str) -> Option<(String, &'a str)> {
+    // Specific error wording only, so ordinary warnings do not accuse a mod.
+    const MARKERS: [(&str, char); 3] = [
+        ("Mixin apply for mod ", ' '),
+        ("due to errors, provided by '", '\''),
+        ("Mod File: ", '\n'),
+    ];
+    for text in [crash, log] {
+        for (marker, end) in MARKERS {
+            for line in text.lines() {
+                if marker.starts_with("Mixin") && !line.contains("failed") {
+                    continue;
+                }
+                let Some((_, rest)) = line.split_once(marker) else { continue };
+                let name = rest.split(end).next().unwrap_or_default().trim();
+                let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+                if !name.is_empty() && !["minecraft", "java", "fabricloader"].contains(&name) {
+                    return Some((name.to_string(), line));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Likely causes found in the log and crash report, most specific first.
 pub fn diagnose(log: &str, crash: &str) -> Vec<Finding> {
     let both = format!("{crash}\n{log}");
@@ -324,6 +350,13 @@ pub fn diagnose(log: &str, crash: &str) -> Vec<Finding> {
             ));
         }
     }
+    if let Some((name, line)) = suspect_mod(log, crash) {
+        out.insert(0, finding(
+            "Suspect mod",
+            format!("The error points to \"{name}\". Update it, or disable it and start the game again."),
+            Some(line),
+        ));
+    }
     if let Some(line) = first_line(crash, "Description:") {
         out.push(finding("What the game was doing", "The crash report describes the failure like this.", Some(line)));
     }
@@ -404,6 +437,12 @@ mod tests {
         assert_eq!(found.evidence.as_deref(), Some("C  [libgallium-25.so+0x1234]"));
         let memory = "# There is insufficient memory for the Java Runtime Environment to continue.\n";
         assert_eq!(diagnose_jvm(memory).title, "Java ran out of system memory");
+    }
+
+    #[test]
+    fn names_the_suspect_mod() {
+        let log = "[main/ERROR]: Mixin apply for mod sodium failed sodium.mixins.json:Foo";
+        assert!(diagnose(log, "")[0].explanation.contains("\"sodium\""));
     }
 
     #[test]

@@ -167,6 +167,17 @@ pub fn track(dir: PathBuf, child: Arc<Mutex<Option<Child>>>, repaint: impl Fn() 
         while is_alive(&child) {
             std::thread::sleep(POLL);
         }
+        let failed = child
+            .lock()
+            .ok()
+            .and_then(|mut c| c.as_mut().and_then(|c| c.try_wait().ok().flatten()))
+            .is_some_and(|status| !status.success());
+        if failed && !STOPPED.lock().is_ok_and(|s| s.contains(&pid)) {
+            if let Ok(mut crashed) = CRASHED.lock() {
+                crashed.push(dir.clone());
+            }
+            repaint();
+        }
         let _ = fs::remove_file(dir.join(SESSION_FILE));
         if let Ok(mut running) = RUNNING.lock() {
             running.retain(|s| s.pid != pid);
@@ -196,12 +207,24 @@ pub fn running() -> Vec<(u32, PathBuf, u64)> {
         .unwrap_or_default()
 }
 
+/// Instances whose game ended with an error, and games the user stopped.
+static CRASHED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static STOPPED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// The next instance whose game crashed, if any.
+pub fn take_crash() -> Option<PathBuf> {
+    CRASHED.lock().ok()?.pop()
+}
+
 /// Asks a game to quit so it can save, and kills it if it is still there after
 /// eight seconds. Play time is recorded by the tracker as usual.
 pub fn stop(child: Arc<Mutex<Option<Child>>>) {
     let Some(pid) = child.lock().ok().and_then(|c| c.as_ref().map(Child::id)) else {
         return;
     };
+    if let Ok(mut stopped) = STOPPED.lock() {
+        stopped.push(pid);
+    }
     std::thread::spawn(move || {
         #[cfg(unix)]
         {

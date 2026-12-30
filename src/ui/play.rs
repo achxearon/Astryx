@@ -4,7 +4,7 @@ use super::*;
 use chrono::Timelike;
 
 /// Home keeps this purple whatever accent colour is set.
-const PURPLE: Color32 = Color32::from_rgb(167, 139, 250);
+pub(super) const PURPLE: Color32 = Color32::from_rgb(167, 139, 250);
 const CARD_W: f32 = 220.0;
 const CARD_H: f32 = 124.0;
 /// Distance between the left edges of two cards.

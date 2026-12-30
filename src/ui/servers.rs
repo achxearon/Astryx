@@ -340,7 +340,7 @@ impl NebulaApp {
 }
 
 /// The MOTD without characters the UI font cannot draw (they show as boxes).
-fn drawable(ui: &egui::Ui, text: &str) -> String {
+pub(crate) fn drawable(ui: &egui::Ui, text: &str) -> String {
     let font = egui::FontId::proportional(12.0);
     let kept: String = ui.fonts(|f| {
         text.chars()

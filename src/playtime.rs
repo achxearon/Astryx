@@ -23,6 +23,9 @@ pub struct Playtime {
     pub sessions: u32,
     /// Unix milliseconds of the end of the last counted session.
     pub last_played_ms: u64,
+    /// Seconds played per local date (`YYYY-MM-DD`), newest 30 days.
+    #[serde(default)]
+    pub days: std::collections::BTreeMap<String, u64>,
 }
 
 /// A game started by this launcher.
@@ -127,6 +130,12 @@ pub fn record(dir: &Path, started_ms: u64, ended_ms: u64) -> bool {
     p.total_secs += secs;
     p.sessions += 1;
     p.last_played_ms = ended_ms;
+    if let Some(t) = chrono::DateTime::from_timestamp_millis(ended_ms as i64) {
+        *p.days.entry(t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).or_default() += secs;
+        while p.days.len() > 30 {
+            p.days.pop_first();
+        }
+    }
     let Ok(text) = serde_json::to_string_pretty(&p) else {
         return false;
     };

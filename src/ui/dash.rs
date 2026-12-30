@@ -2,6 +2,7 @@
 //! and the latest Minecraft patch notes.
 
 use super::*;
+use super::play::PURPLE;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -18,6 +19,21 @@ struct Entry {
 struct Info {
     playtime: playtime::Playtime,
     jump: Vec<Entry>,
+    shots: Vec<std::path::PathBuf>,
+}
+
+/// A mod with a newer version.
+struct Pending {
+    project: String,
+    name: String,
+    version: String,
+}
+
+#[derive(Default)]
+struct Live {
+    asked: f64,
+    status: Option<crate::ping::Status>,
+    icon: Option<egui::TextureHandle>,
 }
 
 struct Note {
@@ -29,7 +45,9 @@ struct Note {
 
 enum Msg {
     Info(String, Info),
-    Updates(String, Option<usize>),
+    Updates(String, Option<Vec<Pending>>),
+    Ping(String, Option<crate::ping::Status>),
+    Thumb(std::path::PathBuf, Option<egui::ColorImage>),
     News(Vec<Note>),
 }
 
@@ -39,7 +57,9 @@ pub(crate) struct Dash {
     /// What was read for each instance folder, and when it was asked for.
     info: HashMap<String, (f64, Info)>,
     /// Mods with a newer version; `None` while checking or if the check failed.
-    updates: HashMap<String, Option<usize>>,
+    updates: HashMap<String, Option<Vec<Pending>>>,
+    live: HashMap<String, Live>,
+    thumbs: HashMap<std::path::PathBuf, Option<egui::TextureHandle>>,
     news: Vec<Note>,
     news_asked: bool,
     open: Option<usize>,
@@ -48,7 +68,7 @@ pub(crate) struct Dash {
 impl Dash {
     pub(crate) fn new() -> Self {
         let (tx, rx) = channel();
-        Self { tx, rx, info: HashMap::new(), updates: HashMap::new(), news: Vec::new(), news_asked: false, open: None }
+        Self { tx, rx, info: HashMap::new(), updates: HashMap::new(), live: HashMap::new(), thumbs: HashMap::new(), news: Vec::new(), news_asked: false, open: None }
     }
 }
 
@@ -76,13 +96,28 @@ fn read_info(dir: &str) -> Info {
         .collect();
     let room = 3 - jump.len();
     jump.extend(servers.into_iter().take(room).map(|s| Entry { title: s.name, detail: "Server", join: launch::Join::Server(s.ip) }));
-    Info { playtime: playtime::load(&path), jump }
+    let shots = crate::screenshots::list(&path).into_iter().take(4).map(|s| s.path).collect();
+    Info { playtime: playtime::load(&path), jump, shots }
 }
 
-fn count_updates(dir: &str, version: &str, loader: &str) -> Option<usize> {
+fn pending_updates(dir: &str, version: &str, loader: &str) -> Option<Vec<Pending>> {
     let path = launch::instance_dir(dir).ok()?;
     let entries = modrinth::installed_entries(&path);
-    modrinth::check_updates(&entries, version, loader, &Mutex::new(String::new())).ok().map(|u| u.len())
+    let found = modrinth::check_updates(&entries, version, loader, &Mutex::new(String::new())).ok()?;
+    let pending = found.into_iter().map(|(project, info)| {
+        let name = entries.iter().find(|e| e.project_id == project).map_or_else(|| project.clone(), |e| e.name.clone());
+        Pending { project, name, version: info.version_number }
+    });
+    Some(pending.collect())
+}
+
+fn server_icon(ctx: &egui::Context, ip: &str, data: &str) -> Option<egui::TextureHandle> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    Some(ctx.load_texture(format!("dash-server-{ip}"), color, egui::TextureOptions::LINEAR))
 }
 
 fn fetch_news() -> Option<Vec<Note>> {
@@ -143,6 +178,16 @@ impl NebulaApp {
                 Msg::Updates(dir, n) => {
                     self.dash.updates.insert(dir, n);
                 }
+                Msg::Ping(ip, status) => {
+                    let icon = status.as_ref().and_then(|s| server_icon(ctx, &ip, s.favicon.as_deref()?));
+                    let live = self.dash.live.entry(ip).or_default();
+                    live.status = status;
+                    live.icon = icon;
+                }
+                Msg::Thumb(path, image) => {
+                    let texture = image.map(|i| ctx.load_texture("dash-shot", i, egui::TextureOptions::LINEAR));
+                    self.dash.thumbs.insert(path, texture);
+                }
                 Msg::News(mut notes) => {
                     for note in &mut notes {
                         note.texture = note.image.take().map(|i| ctx.load_texture("news", i, egui::TextureOptions::LINEAR));
@@ -169,7 +214,7 @@ impl NebulaApp {
             let (tx, dir, ctx) = (self.dash.tx.clone(), dir.clone(), ctx.clone());
             let (version, loader) = (inst.mc_version.clone(), inst.loader.clone());
             thread::spawn(move || {
-                let n = count_updates(&dir, &version, &loader);
+                let n = pending_updates(&dir, &version, &loader);
                 let _ = tx.send(Msg::Updates(dir, n));
                 ctx.request_repaint();
             });
@@ -198,11 +243,6 @@ impl NebulaApp {
             stats.push(format!("Played {}", duration(info.playtime.total_secs)));
             stats.push(format!("Last played {}", ago(info.playtime.last_played_ms)));
         }
-        match self.dash.updates.get(&dir).copied().flatten() {
-            Some(1) => stats.push("1 mod update".to_string()),
-            Some(n) if n > 1 => stats.push(format!("{n} mod updates")),
-            _ => {}
-        }
         painter.text(top(72.0, 188.0), Align2::LEFT_CENTER, stats.join("  ·  "), font(12.0), dim);
 
         let mut join = None;
@@ -218,8 +258,39 @@ impl NebulaApp {
             let hover = motion::hover_t(ctx, row.id, row.hovered());
             painter.rect_filled(rect, round, Color32::from_black_alpha((110.0 - 50.0 * hover) as u8));
             let clip = painter.with_clip_rect(Rect::from_min_max(rect.min, top(372.0, y + 44.0)));
-            clip.text(top(86.0, y + 15.0), Align2::LEFT_CENTER, &entry.title, font(13.0), Color32::WHITE);
-            clip.text(top(86.0, y + 31.0), Align2::LEFT_CENTER, entry.detail, font(11.0), dim);
+            let (mut x, mut under) = (86.0, entry.detail.to_string());
+            if let launch::Join::Server(ip) = &entry.join {
+                let live = self.dash.live.entry(ip.clone()).or_default();
+                // Ping again after a minute.
+                if live.asked == 0.0 || now - live.asked > 60.0 {
+                    live.asked = now.max(0.001);
+                    let (tx, ip, ctx) = (self.dash.tx.clone(), ip.clone(), ctx.clone());
+                    thread::spawn(move || {
+                        let status = crate::ping::ping(&ip).ok();
+                        let _ = tx.send(Msg::Ping(ip, status));
+                        ctx.request_repaint();
+                    });
+                }
+                x = 122.0;
+                if let Some(icon) = &live.icon {
+                    let at = Rect::from_min_max(top(80.0, y + 6.0), top(112.0, y + 38.0));
+                    painter.image(icon.id(), at, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                match &live.status {
+                    Some(st) => {
+                        let motd = super::servers::drawable(ui, &st.motd).replace('\n', " ");
+                        if !motd.is_empty() {
+                            under = motd;
+                        }
+                        let text = format!("{}/{} · {} ms", st.online, st.max, st.latency_ms);
+                        painter.text(top(380.0, y + 15.0), Align2::RIGHT_CENTER, text, font(11.0), dim);
+                    }
+                    None => under = "Server · no reply yet".to_string(),
+                }
+            }
+            let title_clip = painter.with_clip_rect(Rect::from_min_max(rect.min, top(300.0, y + 44.0)));
+            title_clip.text(top(x, y + 15.0), Align2::LEFT_CENTER, &entry.title, font(13.0), Color32::WHITE);
+            clip.text(top(x, y + 31.0), Align2::LEFT_CENTER, under, font(11.0), dim);
             let ink = lerp_color(Color32::from_white_alpha(170), Color32::WHITE, hover);
             painter.text(top(418.0, y + 22.0), Align2::RIGHT_CENTER, "Join", font(12.5), ink);
             if row.clicked() && !self.is_any_launch_active() {
@@ -227,8 +298,74 @@ impl NebulaApp {
             }
         }
 
-        // Patch notes, against the right edge.
+        // Pending mod updates, under the jump list.
+        let mut update_all = false;
+        if let Some(list) = self.dash.updates.get(&dir).and_then(|u| u.as_ref()).filter(|u| !u.is_empty()) {
+            heading(top(72.0, 420.0), &format!("Mod updates ({})", list.len()));
+            let clip = painter.with_clip_rect(Rect::from_min_max(top(72.0, 430.0), top(432.0, 500.0)));
+            for (n, m) in list.iter().take(3).enumerate() {
+                let text = format!("{} → {}", m.name, m.version);
+                clip.text(top(72.0, 440.0 + n as f32 * 18.0), Align2::LEFT_CENTER, text, font(12.0), dim);
+            }
+            if list.len() > 3 {
+                painter.text(top(72.0, 494.0), Align2::LEFT_CENTER, format!("+{} more", list.len() - 3), font(11.0), dim);
+            }
+            let rect = Rect::from_min_max(top(72.0, 508.0), top(184.0, 536.0));
+            let button = ui.interact(rect, egui::Id::new("dash-update"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            painter.rect_filled(rect, round, Color32::from_white_alpha(if button.hovered() { 48 } else { 24 }));
+            painter.text(rect.center(), Align2::CENTER_CENTER, "Update all", font(12.5), Color32::WHITE);
+            update_all = button.clicked() && !self.is_any_launch_active();
+        }
+
+        // Screenshots and the last 7 days, under the patch notes.
         let right = |x: f32, y: f32| egui::pos2(screen.right() - (32.0 + 456.0 - x) * s, screen.top() + y * s);
+        if !info.shots.is_empty() {
+            heading(right(0.0, 428.0), "Screenshots");
+        }
+        for (n, path) in info.shots.iter().enumerate() {
+            if !self.dash.thumbs.contains_key(path) {
+                self.dash.thumbs.insert(path.clone(), None);
+                let (tx, path, ctx) = (self.dash.tx.clone(), path.clone(), ctx.clone());
+                thread::spawn(move || {
+                    let image = image::open(&path).ok().map(|i| {
+                        let i = i.thumbnail(240, 135).to_rgba8();
+                        egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw())
+                    });
+                    let _ = tx.send(Msg::Thumb(path, image));
+                    ctx.request_repaint();
+                });
+            }
+            let x = n as f32 * 116.0;
+            let rect = Rect::from_min_max(right(x, 442.0), right(x + 108.0, 503.0));
+            let shot = ui.interact(rect, egui::Id::new(("dash-shot", n)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            painter.rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha(110));
+            if let Some(Some(tex)) = self.dash.thumbs.get(path) {
+                let tint = Color32::from_gray(if shot.hovered() { 255 } else { 215 });
+                painter.image(tex.id(), rect, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+            }
+            if shot.clicked() {
+                open_path(path);
+            }
+        }
+        if info.playtime.total_secs > 0 {
+            heading(right(0.0, 522.0), "Last 7 days");
+            let today = chrono::Local::now().date_naive();
+            let days: Vec<_> = (0..7u64).rev().filter_map(|b| today.checked_sub_days(chrono::Days::new(b))).collect();
+            let secs: Vec<u64> = days.iter().map(|d| info.playtime.days.get(&d.format("%Y-%m-%d").to_string()).copied().unwrap_or(0)).collect();
+            let most = secs.iter().copied().max().unwrap_or(0).max(1);
+            for (n, (day, t)) in days.iter().zip(&secs).enumerate() {
+                let x = n as f32 * 34.0;
+                let h = (28.0 * *t as f32 / most as f32).max(2.0);
+                let bar = Rect::from_min_max(right(x, 562.0 - h), right(x + 24.0, 562.0));
+                painter.rect_filled(bar, Rounding::ZERO, if *t > 0 { PURPLE } else { Color32::from_white_alpha(40) });
+                painter.text(right(x + 12.0, 573.0), Align2::CENTER_CENTER, day.format("%a").to_string(), font(9.5), dim);
+                if ui.rect_contains_pointer(Rect::from_min_max(right(x, 534.0), right(x + 24.0, 562.0))) {
+                    painter.text(right(250.0, 552.0), Align2::LEFT_CENTER, duration(*t), font(12.0), Color32::WHITE);
+                }
+            }
+        }
+
+        // Patch notes, against the right edge.
         if !self.dash.news.is_empty() {
             heading(right(0.0, 230.0), "What's new");
         }
@@ -273,6 +410,23 @@ impl NebulaApp {
             }
         }
 
+        if update_all {
+            if let (Ok(path), Some(Some(list))) = (launch::instance_dir(&dir), self.dash.updates.insert(dir.clone(), Some(Vec::new()))) {
+                let (version, loader) = (inst.mc_version.clone(), inst.loader.clone());
+                self.world_task("Update mods".to_string(), ctx, move |progress| {
+                    let mut failed = Vec::new();
+                    for m in &list {
+                        if let Err(e) = modrinth::install_with_dependencies(&m.project, &m.name, &version, &loader, &path, progress, None) {
+                            failed.push(format!("{}: {e:#}", m.name));
+                        }
+                    }
+                    if !failed.is_empty() {
+                        anyhow::bail!(failed.join("; "));
+                    }
+                    Ok(format!("Updated {} mod(s).", list.len()))
+                });
+            }
+        }
         if let Some(join) = join {
             self.start_instance_joining(dir, Some(join), ctx.clone());
         }

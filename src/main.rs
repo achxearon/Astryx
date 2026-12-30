@@ -27,6 +27,7 @@ mod project;
 mod screenshots;
 mod selfupdate;
 mod servers;
+mod shared;
 mod skins;
 mod worlds;
 
@@ -445,6 +446,7 @@ fn is_modpack_file(path: &std::path::Path) -> bool {
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.eq_ignore_ascii_case("mrpack") || ext.eq_ignore_ascii_case("zip"))
         .unwrap_or(false)
+        || path.join("mmc-pack.json").is_file()
 }
 
 #[cfg(windows)]
@@ -462,7 +464,7 @@ fn pick_modpack_file() -> Option<String> {
         .args([
             "--file-selection",
             "--title=Import modpack",
-            "--file-filter=Modrinth modpacks (*.mrpack) | *.mrpack",
+            "--file-filter=Modpacks (*.mrpack *.zip) | *.mrpack *.zip",
         ])
         .output()
     {
@@ -478,7 +480,7 @@ fn pick_modpack_file() -> Option<String> {
         .args([
             "--getopenfilename",
             &home,
-            "*.mrpack|Modrinth modpacks",
+            "*.mrpack *.zip|Modpacks",
         ])
         .output()
     {
@@ -830,7 +832,7 @@ impl eframe::App for NebulaApp {
                 self.import_path = path.to_string_lossy().to_string();
                 self.import_open = true;
             } else {
-                self.status = "Drop a .mrpack file to import a modpack.".to_string();
+                self.status = "Drop a .mrpack, CurseForge .zip or Prism instance to import it.".to_string();
             }
         }
 
@@ -1029,6 +1031,11 @@ mod tests {
             version_url: String::new(),
             java_path: None,
             memory_mb: None,
+            notes: String::new(),
+            jvm_args: String::new(),
+            width: None,
+            height: None,
+            fullscreen: None,
             playtime_secs: 0,
         }
     }

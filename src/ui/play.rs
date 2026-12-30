@@ -175,15 +175,15 @@ impl NebulaApp {
         // Wake up once a minute so an idle window still changes the greeting.
         ctx.request_repaint_after(std::time::Duration::from_secs(60));
         let (p, rise) = line(0, "hello");
-        title(&p, hello, top(72.0, 40.0) + rise, 18.0 * s, 700.0 * s, Color32::WHITE);
+        title(&p, hello, top(72.0, 68.0) + rise, 12.0 * s, 700.0 * s, Color32::WHITE);
         let (p, rise) = line(1, "player");
-        title(&p, &player, top(72.0, 66.0) + rise, 38.0 * s, 700.0 * s, PURPLE);
+        title(&p, &player, top(72.0, 85.0) + rise, 26.0 * s, 700.0 * s, PURPLE);
         let sub = match &selected {
             Some(i) => format!("{} · {} · {} · {} mods", i.name, loader_label(i), i.mc_version, mod_count(&i.dir)),
             None => "Press play to create an installation".to_string(),
         };
         let (p, rise) = line(2, "sub");
-        p.text(top(72.0, 120.0) + rise, Align2::LEFT_CENTER, sub, FontId::proportional(12.0 * s), Color32::from_white_alpha(150));
+        p.text(top(72.0, 123.0) + rise, Align2::LEFT_CENTER, sub, FontId::proportional(11.0 * s), Color32::from_white_alpha(150));
 
         // Play, then a small button for the selected installation.
         let round = Rounding::same(8.0 * s);

@@ -100,6 +100,9 @@ pub struct Config {
     /// Show the multiplayer server address in the Discord activity.
     #[serde(default = "default_true")]
     pub show_server: bool,
+    /// Carry game settings and the server list from the instance played last.
+    #[serde(default)]
+    pub share_settings: bool,
     /// Logo splash on startup.
     #[serde(default = "default_true")]
     pub show_intro: bool,
@@ -128,6 +131,7 @@ impl Default for Config {
             discord_presence: true,
             show_server: true,
             show_intro: true,
+            share_settings: false,
             launch_animation: true,
         }
     }

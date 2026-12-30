@@ -69,11 +69,6 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # Releases up to v0.1.5 look for the old file names when updating.
-      - name: Add old file names
-        run: |
-          cp dist/Astryx-x86_64.AppImage dist/Nebula-x86_64.AppImage
-          cp dist/Astryx-windows-x86_64.exe dist/Nebula-windows-x86_64.exe
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*

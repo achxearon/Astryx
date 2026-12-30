@@ -28,8 +28,10 @@ Get it from [Releases](https://github.com/achxearon/Astryx/releases/latest).
 - Minecraft 1.21.11 and newer
 - Fabric, Quilt, NeoForge and Forge
 - Mods, resource packs and shaders from Modrinth and CurseForge
-- `.mrpack` import
-- Separate instances with automatic Java
+- Modrinth, CurseForge and Prism pack import
+- Shared game settings and server list (optional)
+- Crash popup with a plain-language cause
+- Separate instances with automatic Java and one-click duplicate
 - World backups and server list
 - Home: playtime, quick join and patch notes
 - Discord presence

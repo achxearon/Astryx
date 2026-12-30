@@ -1,5 +1,6 @@
 //! Logs tab of the instance view.
 
+use crate::DetailTab;
 use super::*;
 use crate::logs::{self, Filter, Level};
 use std::path::Path;
@@ -194,5 +195,46 @@ impl NebulaApp {
                     }
                 });
         });
+    }
+}
+
+impl NebulaApp {
+    /// Shown when a game closes with an error.
+    pub(crate) fn crash_window(&mut self, ctx: &egui::Context) {
+        if let Some(path) = crate::playtime::take_crash() {
+            let state = load(&path, String::new(), &LogState::default());
+            let dir = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let (title, text) = state.findings.first().map_or_else(
+                || ("The game crashed", "No known cause was found. The log has the details.".to_string()),
+                |f| (f.title, f.explanation.clone()),
+            );
+            self.crash = Some((dir, title, text));
+        }
+        let Some((dir, title, text)) = self.crash.clone() else { return };
+        let name = self.instances.iter().find(|i| i.dir == dir).map_or(dir.clone(), |i| i.name.clone());
+        let (mut view, mut close) = (false, false);
+        egui::Window::new("Game crashed")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.small(name);
+                ui.strong(title);
+                ui.label(text);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    view = ui.button("View logs").clicked();
+                    close = ui.button("Dismiss").clicked();
+                });
+            });
+        if view {
+            self.open_detail(dir);
+            self.detail_tab = DetailTab::Logs;
+            self.logs.dir.clear();
+        }
+        if view || close {
+            self.crash = None;
+        }
     }
 }

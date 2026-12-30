@@ -33,7 +33,7 @@ Get it from [Releases](https://github.com/achxearon/Astryx/releases/latest).
 - Crash popup with a plain-language cause
 - Separate instances with automatic Java and one-click duplicate
 - World backups and server list
-- Home: playtime, quick join and patch notes
+- Home: playtime chart, mod updates, quick join with server status, screenshots and patch notes
 - Discord presence
 - Self-updates
 

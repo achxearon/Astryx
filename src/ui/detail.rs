@@ -455,24 +455,6 @@ impl NebulaApp {
                                 }
                             }
                         });
-                        ui.add_space(10.0);
-                        ui.label(RichText::new("Danger zone").color(MUTED).size(11.0).strong());
-                        ui.add_space(4.0);
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("Delete instance").color(Color32::from_rgb(240, 120, 120)))
-                                    .fill(Color32::from_rgba_unmultiplied(240, 120, 120, 25))
-                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(240, 120, 120)))
-                                    .rounding(Rounding::ZERO)
-                                    .min_size(Vec2::new(0.0, 34.0)),
-                            )
-                            .clicked()
-                        {
-                            self.delete_dir = Some(dir.clone());
-                        }
-                        ui.small(
-                            "Deleting removes the instance folder and all of its worlds, mods, and configs.",
-                        );
                     });
             }
         });

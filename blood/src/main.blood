@@ -1,0 +1,51 @@
+namespace astryxblood
+
+@derive(Copy, Eq) enum Msg { Pick(u64) }
+struct State { names: Vec<str>, selected: u64 = 0 }
+
+fn instances() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<str> = Vec.new()
+    let dir = match std.sys.Env.var("ASTRYX_DATA_DIR") {
+        .Some(d) => "${d}/instances"
+        .None => "${std.sys.Env.var("HOME").unwrap_or(".")}/Games/Nebula/instances"
+    }
+    match try std.sys.Fs.list(dir) {
+        .Ok(entries) => for e in entries {
+            if e.kind == .Dir { out.push("${e.name}") }
+        }
+        .Err(_) => {}
+    }
+    out
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    let card = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(12.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+        v.label("Astryx · Blood preview")
+        if s.names.len() == 0 {
+            v.label("No instances found.")
+        } else {
+            v.label("Selected: ${s.names[s.selected]}")
+        }
+        for i in 0..s.names.len() {
+            v.row_ix(i, ui.Box { style: card }) { mut v =>
+                v.on_click(.Pick(i))
+                v.label("${s.names[i]}")
+            }
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Pick(i) => s.selected = i
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    let names = provide { std.sys.Host } { instances() }
+    provide { ui.WindowHost } { ui.run("Astryx Blood", 900.0, 600.0, State { names: names }, draw, on) }
+}

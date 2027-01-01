@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="#-download"><b>Download</b></a> &nbsp;·&nbsp;
-  <a href="#-features"><b>Features</b></a> &nbsp;·&nbsp;
-  <a href="#-build"><b>Build</b></a> &nbsp;·&nbsp;
+  <a href="#installation"><b>Installation</b></a> &nbsp;·&nbsp;
+  <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#building-from-source"><b>Building from Source</b></a> &nbsp;·&nbsp;
   <a href="https://astryxlauncher.xyz.ci"><b>Website</b></a>
 </p>
 
@@ -21,42 +21,42 @@
   <img src="docs/screenshots/home.jpg?v=9" alt="Astryx Home" width="100%">
 </p>
 
-## 📦 Download
+## Installation
 
-| | File | How to run |
-|:-:|---|---|
-| 🐧 **Linux** | [`Astryx-x86_64.AppImage`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage) | `chmod +x`, then run |
-| 🪟 **Windows** | [`Astryx-windows-x86_64.exe`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe) | Unsigned: **More info** → **Run anyway** |
+| Platform | Package | Instructions |
+|---|---|---|
+| Linux (x86_64) | [`Astryx-x86_64.AppImage`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage) | Make the file executable (`chmod +x`), then run it. |
+| Windows (x86_64) | [`Astryx-windows-x86_64.exe`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe) | The executable is unsigned. Select **More info**, then **Run anyway**. |
 
 > [!TIP]
 > Astryx updates itself from GitHub Releases.
 
-## ✨ Features
+## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 🎮 Play
+### Instances
 - Minecraft 1.21.11 and newer
 - Fabric, Quilt, NeoForge and Forge
-- Separate instances, one-click duplicate
-- Automatic Java
+- Isolated instances with one-click duplication
+- Automatic Java management
 
 </td>
 <td width="50%" valign="top">
 
-### 🧩 Content
-- Mods, resource packs and shaders
-- Modrinth and CurseForge
-- Modrinth, CurseForge and Prism pack import
+### Content
+- Mods, resource packs, and shaders
+- Downloads from Modrinth and CurseForge
+- Modpack import from Modrinth, CurseForge, and Prism
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 🏠 Home
+### Home
 - Quick join with server status
 - Mod updates and patch notes
 - Screenshots and playtime
@@ -64,10 +64,10 @@
 </td>
 <td valign="top">
 
-### 🛠️ Extras
+### Accounts and Utilities
 - Microsoft and offline accounts, skins and capes
 - World backups, shared settings and server list
-- Plain-language crash popup
+- Crash reports with plain-language explanations
 - Discord presence
 
 </td>
@@ -75,24 +75,24 @@
 </table>
 
 <details>
-<summary><b>📸 Settings screenshot</b></summary>
+<summary><b>Settings screenshot</b></summary>
 <br>
 <img src="docs/screenshots/settings.jpg" alt="Astryx Settings" width="100%">
 </details>
 
-## 🔨 Build
+## Building from Source
 
 ```bash
 cargo build --release
 ```
 
-CurseForge needs `CURSEFORGE_API_KEY` at build time, or your own key in Settings.
+CurseForge access requires an API key, supplied through `CURSEFORGE_API_KEY` at build time or in Settings.
 
-## 📁 Data
+## Data Directory
 
-Linux default: `~/.local/share/astryx`. Override with `ASTRYX_DATA_DIR`.
+On Linux, data is stored in `~/.local/share/astryx` by default. Set `ASTRYX_DATA_DIR` to use a different location.
 
-## 🩸 Blood preview
+## Blood Preview
 
 > [!WARNING]
 > Experimental. It lists your instances and does not launch the game yet. The Rust launcher remains the supported version.
@@ -108,6 +108,6 @@ A Home screen prototype written in [Blood](https://github.com/anomalyco/blood), 
 
 </details>
 
-## 📄 License
+## License
 
-MIT. See [LICENSE](LICENSE).
+Released under the MIT License. See [LICENSE](LICENSE).

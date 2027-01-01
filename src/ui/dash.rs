@@ -365,6 +365,18 @@ impl NebulaApp {
             }
         }
 
+        // ASCII black hole above the patch notes; it stops repainting when unfocused.
+        painter.text(
+            right(228.0, 136.0),
+            Align2::CENTER_CENTER,
+            ascii_hole(ctx.input(|i| i.time) as f32),
+            FontId::monospace(9.0 * s),
+            PURPLE,
+        );
+        if ctx.input(|i| i.focused) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        }
+
         // Patch notes, against the right edge.
         if !self.dash.news.is_empty() {
             heading(right(0.0, 230.0), "What's new");
@@ -431,4 +443,41 @@ impl NebulaApp {
             self.start_instance_joining(dir, Some(join), ctx.clone());
         }
     }
+}
+
+/// One frame of the ASCII black hole: a dark centre, a photon ring and a turning disk.
+fn ascii_hole(t: f32) -> String {
+    const COLS: usize = 64;
+    const ROWS: usize = 15;
+    const SHADES: &[u8] = b".:-=+*#%@";
+    let mut out = String::with_capacity((COLS + 1) * ROWS);
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            // Character cells are about twice as tall as they are wide.
+            let x = col as f32 - (COLS - 1) as f32 / 2.0;
+            let y = (row as f32 - (ROWS - 1) as f32 / 2.0) * 2.0;
+            let r = x.hypot(y);
+            let (dx, dy) = (x / 30.0, y / 6.5);
+            let d = dx.hypot(dy);
+            let disk = (0.36..1.05).contains(&d) && (y > 0.0 || r > 11.5);
+            let light = if disk {
+                // Inner orbits turn faster than outer ones.
+                let spin = dy.atan2(dx) * 3.0 - t * 2.4 / d + d * 11.0;
+                (1.15 - d) * (0.75 + 0.45 * spin.sin())
+            } else if r < 10.0 {
+                0.0
+            } else {
+                let glow = (1.0 - (r - 11.5).abs() / 2.6).max(0.0);
+                glow * (0.65 + 0.2 * (y.atan2(x) * 2.0 - t * 1.6).sin())
+            };
+            if light < 0.08 {
+                out.push(' ');
+            } else {
+                let i = (light.min(1.0) * (SHADES.len() - 1) as f32) as usize;
+                out.push(SHADES[i] as char);
+            }
+        }
+        out.push('\n');
+    }
+    out
 }

@@ -1,83 +1,113 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Astryx, a Minecraft launcher written in Rust</title>
-<meta name="description" content="A native, open-source Minecraft launcher for Linux and Windows.">
-<meta name="theme-color" content="#0b0b10">
-<meta property="og:title" content="Astryx">
-<meta property="og:description" content="A native, open-source Minecraft launcher for Linux and Windows.">
-<link rel="icon" href="assets/icon.png">
-<style>
-@font-face{font-family:Pixel;src:url(assets/fonts/PressStart2P-Regular.ttf);font-display:swap}
-:root{color-scheme:dark;--bg:#0b0b10;--card:#14141b;--line:#2a2a36;--text:#e6e6ee;--dim:#9a9aaa;--accent:#6e63c9}
-*{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif}
-a{color:inherit}
-a:focus-visible,input:focus-visible+label{outline:2px solid var(--text);outline-offset:3px}
-.wrap{max-width:960px;margin:auto;padding:0 20px}
-nav{display:flex;gap:20px;align-items:center;padding-top:20px;padding-bottom:20px}
-nav b{margin-right:auto;display:flex;gap:10px;align-items:center}
-h1,h2{font-family:Pixel,monospace;font-weight:400;line-height:1.6}
-h1{font-size:clamp(20px,4.6vw,38px);margin:48px 0 20px}
-h2{font-size:18px;margin:80px 0 24px}
-.lead{color:var(--dim);max-width:52ch}
-.get{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 48px}
-.btn{background:var(--accent);color:#fff;padding:12px 22px;text-decoration:none;border:1px solid var(--accent);font-weight:600}
-.btn:hover{filter:brightness(1.15)}
-.view{border:1px solid var(--line);background:var(--card);padding:8px}
-.view input{position:absolute;opacity:0}
-.view label{display:inline-block;padding:6px 16px;cursor:pointer;color:var(--dim)}
-.view input:checked+label{color:var(--text);box-shadow:inset 0 -2px var(--accent)}
-.view img{display:none;width:100%;height:auto;margin-top:8px}
-#home:checked~.home,#settings:checked~.settings{display:block}
-dl{border-top:1px solid var(--line)}
-dl div{display:grid;grid-template-columns:180px 1fr;gap:8px 24px;padding:20px 0;border-bottom:1px solid var(--line)}
-dt{font-weight:700}
-dd{color:var(--dim)}
-code{background:var(--card);border:1px solid var(--line);padding:2px 6px;overflow-wrap:anywhere}
-footer{margin-top:80px;padding-top:24px;padding-bottom:40px;color:var(--dim);border-top:1px solid var(--line)}
-@media(max-width:600px){dl div{grid-template-columns:1fr}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0c0e">
+  <meta name="description" content="Astryx is a native Minecraft launcher for Linux and Windows, written in Rust.">
+  <meta property="og:title" content="Astryx, a Minecraft launcher">
+  <meta property="og:description" content="A native Minecraft launcher for Linux and Windows, written in Rust.">
+  <meta property="og:image" content="https://astryxlauncher.xyz.ci/assets/screenshots/home.jpg">
+  <title>Astryx, a Minecraft launcher</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;display=swap">
+  <style>
+body{margin:0}
+.page{background:#0c0c0e;color:#ededf0;font:15px/1.6 Inter,system-ui,sans-serif}
+.page *{box-sizing:border-box}
+.page a{color:inherit;text-decoration:none}
+.wrap{width:calc(100% - 48px);max-width:1080px;margin:0 auto}
+.line{border-top:1px solid #222227}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:28px;min-height:68px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;font-weight:600;font-size:16px}
+.brand img{width:28px;height:28px}
+.muted{color:#9d9da8}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid #303037;font-weight:600;font-size:14px}
+.btn:hover{border-color:#6a6a75}
+.page a.primary{background:#a78bfa;border-color:#a78bfa;color:#0c0c0e}
+.hero{padding:88px 0 40px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:32px}
+h1{margin:0;font-size:clamp(36px,5vw,58px);line-height:1.08;letter-spacing:-.035em;font-weight:600;max-width:13ch}
+h2{margin:0;font-size:24px;letter-spacing:-.02em;font-weight:600}
+h3{margin:0 0 8px;font-size:15px;font-weight:600}
+p{margin:0}
+.side{max-width:380px;display:flex;flex-direction:column;gap:20px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.shot{border:1px solid #28282e;background:#121215}
+.shot img{display:block;width:100%;height:auto}
+.tabs{display:flex;border-bottom:1px solid #28282e}
+.tabs button{min-height:44px;padding:0 20px;background:none;border:0;border-bottom:2px solid transparent;color:#9d9da8;font:inherit;font-size:13px;cursor:pointer}
+.tabs button[aria-pressed="true"]{color:#ededf0;border-bottom-color:#a78bfa}
+.meta{padding:16px 0 80px;font-size:13px}
+section{padding:72px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:40px 48px;margin-top:40px}
+.grid article{border-top:1px solid #2c2c33;padding-top:18px;font-size:14px}
+.dl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;padding:24px 0;border-top:1px solid #222227}
+.dl:first-of-type{margin-top:32px}
+.dl div{flex:1 1 360px;font-size:14px}
+code{font-size:12px;overflow-wrap:anywhere}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;padding:28px 0 40px;font-size:13px}
+html{scroll-behavior:smooth;color-scheme:dark}
+.page{min-height:100vh}
+a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3px}
+@media (max-width:600px){nav{gap:16px}.hero{padding-top:56px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  </style>
 </head>
 <body>
-<nav class="wrap">
-  <b><img src="assets/icon.png" alt="" width="24" height="24">Astryx</b>
-  <a href="#features">Features</a>
-  <a href="#download">Download</a>
-  <a href="https://github.com/achxearon/Astryx">GitHub</a>
-</nav>
-<main class="wrap">
-  <h1>Less launcher.<br>More Minecraft.</h1>
-  <p class="lead">A native launcher written in Rust. Every major mod loader, Modrinth and CurseForge built in, free and open source.</p>
-  <div class="get">
-    <a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download for Linux</a>
-    <a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a>
-  </div>
-  <div class="view">
-    <input type="radio" name="v" id="home" checked><label for="home">Home</label>
-    <input type="radio" name="v" id="settings"><label for="settings">Settings</label>
-    <img class="home" src="assets/screenshots/home.jpg?v=6" width="1366" height="768" alt="Astryx Home screen">
-    <img class="settings" src="assets/screenshots/settings.jpg?v=6" width="1366" height="768" alt="Astryx Settings screen">
-  </div>
-  <h2 id="features">Features</h2>
-  <dl>
-    <div><dt>Play</dt><dd>Minecraft 1.21.11 and newer with Fabric, Quilt, NeoForge or Forge. The right Java version is picked or downloaded for you.</dd></div>
-    <div><dt>Instances</dt><dd>Separate folders, per-instance Java and memory, one-click duplicate and world backups.</dd></div>
-    <div><dt>Content</dt><dd>Mods, resource packs and shaders from Modrinth and CurseForge. Import Modrinth, CurseForge and Prism packs.</dd></div>
-    <div><dt>Home</dt><dd>Quick join with server status, mod updates, screenshots, playtime and patch notes.</dd></div>
-    <div><dt>Accounts</dt><dd>Microsoft and offline accounts, skins and capes. Offline accounts work only in singleplayer and on offline-mode servers.</dd></div>
-    <div><dt>Extras</dt><dd>Self-updates, plain-language crash popup, shared settings and Discord presence.</dd></div>
-  </dl>
-  <h2 id="download">Install</h2>
-  <dl>
-    <div><dt>Linux</dt><dd><code>chmod +x Astryx-x86_64.AppImage &amp;&amp; ./Astryx-x86_64.AppImage</code></dd></div>
-    <div><dt>Windows</dt><dd>The exe is unsigned. If SmartScreen warns, choose More info, then Run anyway.</dd></div>
-    <div><dt>From source</dt><dd><code>cargo build --release</code></dd></div>
-  </dl>
+<div class="page">
+<header style="border-bottom:1px solid #222227"><nav class="wrap" aria-label="Main navigation">
+<a class="brand" href="#"><img src="assets/icon.png" alt="">Astryx</a>
+<a class="muted" href="#features">Features</a>
+<a class="muted" href="https://github.com/achxearon/Astryx">GitHub</a>
+<a class="btn" href="#download">Download</a>
+</nav></header>
+<main>
+<div class="wrap">
+<div class="hero">
+<h1>A native Minecraft launcher.</h1>
+<div class="side">
+<p class="muted">Astryx manages instances, mod loaders, mods and Java on Linux and Windows. Written in Rust.</p>
+<div class="actions"><a class="btn primary" href="https://github.com/achxearon/Astryx/releases/latest">Download</a><a class="btn" href="https://github.com/achxearon/Astryx">View source</a></div>
+</div>
+</div>
+<div class="shot">
+<div class="tabs" role="group" aria-label="Launcher screenshot">
+<button type="button" data-shot="home" aria-pressed="true">Home</button>
+<button type="button" data-shot="settings" aria-pressed="false">Settings</button>
+</div>
+<img id="launcher-shot" src="assets/screenshots/home.jpg" alt="Astryx launcher screenshot">
+</div>
+<p class="meta muted">Free and open source · MIT license</p>
+</div>
+<div class="line"><section class="wrap" id="features"><h2>Features</h2><div class="grid">
+<article><h3>Instances &amp; versions</h3><p class="muted">Keep separate game folders, configure Java and memory per instance, duplicate setups, and back up worlds.</p></article>
+<article><h3>Mod loaders</h3><p class="muted">Play with Fabric, Quilt, NeoForge or Forge. Astryx selects or downloads the appropriate Java version for you.</p></article>
+<article><h3>Mods &amp; content</h3><p class="muted">Find mods, resource packs and shaders through Modrinth and CurseForge. Import Modrinth, CurseForge and Prism packs.</p></article>
+<article><h3>Accounts</h3><p class="muted">Use Microsoft or offline accounts, with support for skins and capes. Offline accounts are limited to singleplayer and offline-mode servers.</p></article>
+<article><h3>At-a-glance home</h3><p class="muted">Quick-join servers, check server status and mod updates, and keep track of screenshots, playtime and patch notes.</p></article>
+<article><h3>Useful extras</h3><p class="muted">Self-updates, plain-language crash messages, shared settings, server lists and Discord presence.</p></article>
+</div></section></div>
+<div class="line"><section class="wrap" id="download"><h2>Download</h2>
+<div class="dl" style="margin-top:32px"><div><h3>Linux</h3><p class="muted">AppImage, x86_64. Run <code>chmod +x Astryx-x86_64.AppImage</code>, then launch.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a></div>
+<div class="dl"><div><h3>Windows</h3><p class="muted">Portable executable, x86_64. Unsigned: if SmartScreen appears, choose More info, then Run anyway.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a></div>
+</section></div>
 </main>
-<footer class="wrap">© 2026 achxearon. MIT licensed. Not affiliated with Mojang or Microsoft.</footer>
+<div class="line"><footer class="wrap muted"><span>© 2027 achxearon · Not affiliated with Mojang or Microsoft.</span><a href="https://github.com/achxearon/Astryx/releases/latest">Releases</a></footer></div>
+</div>
+  <script>
+    (() => {
+      const shot = document.getElementById("launcher-shot");
+      const tabs = document.querySelectorAll("[data-shot]");
+      const base = "assets/screenshots/";
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const name = tab.dataset.shot;
+          shot.src = base + name + ".jpg";
+          shot.alt = "Astryx " + name + " screen";
+          tabs.forEach((item) => item.setAttribute("aria-pressed", String(item === tab)));
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

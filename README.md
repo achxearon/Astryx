@@ -2,47 +2,85 @@
   <img src="assets/banner-astryx.svg" alt="Astryx" width="100%">
 </p>
 
+<h3 align="center">A native Minecraft launcher for Linux and Windows, written in Rust.</h3>
+
 <p align="center">
-  <b>A native Minecraft launcher for Linux and Windows, written in Rust.</b><br>
-  <a href="https://github.com/achxearon/Astryx/releases/latest">Download</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#build">Build</a>
+  <a href="https://github.com/achxearon/Astryx/releases/latest"><img src="https://img.shields.io/github/v/release/achxearon/Astryx?style=flat-square&color=6E63C9" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-6E63C9?style=flat-square" alt="Linux and Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6E63C9?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#-download"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#-features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#-build"><b>Build</b></a> &nbsp;·&nbsp;
+  <a href="https://astryxlauncher.xyz.ci"><b>Website</b></a>
 </p>
 
 <p align="center">
   <img src="docs/screenshots/home.jpg?v=9" alt="Astryx Home" width="100%">
 </p>
 
-## Download
+## 📦 Download
 
-| Platform | File | How to run |
-|---|---|---|
-| Linux | [`Astryx-x86_64.AppImage`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage) | `chmod +x`, then run |
-| Windows | [`Astryx-windows-x86_64.exe`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe) | Unsigned: **More info** → **Run anyway** |
+| | File | How to run |
+|:-:|---|---|
+| 🐧 **Linux** | [`Astryx-x86_64.AppImage`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage) | `chmod +x`, then run |
+| 🪟 **Windows** | [`Astryx-windows-x86_64.exe`](https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe) | Unsigned: **More info** → **Run anyway** |
 
-Astryx updates itself from GitHub Releases.
+> [!TIP]
+> Astryx updates itself from GitHub Releases.
 
-## Features
+## ✨ Features
 
-**Play**
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎮 Play
 - Minecraft 1.21.11 and newer
 - Fabric, Quilt, NeoForge and Forge
-- Separate instances, one-click duplicate, automatic Java
+- Separate instances, one-click duplicate
+- Automatic Java
 
-**Content**
-- Mods, resource packs and shaders from Modrinth and CurseForge
+</td>
+<td width="50%" valign="top">
+
+### 🧩 Content
+- Mods, resource packs and shaders
+- Modrinth and CurseForge
 - Modrinth, CurseForge and Prism pack import
 
-**Home**
-- Quick join with server status, mod updates, screenshots, playtime and patch notes
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-**Extras**
+### 🏠 Home
+- Quick join with server status
+- Mod updates and patch notes
+- Screenshots and playtime
+
+</td>
+<td valign="top">
+
+### 🛠️ Extras
 - Microsoft and offline accounts, skins and capes
-- World backups, optional shared settings and server list
-- Crash popup with a plain-language cause
+- World backups, shared settings and server list
+- Plain-language crash popup
 - Discord presence
 
-## Build
+</td>
+</tr>
+</table>
+
+<details>
+<summary><b>📸 Settings screenshot</b></summary>
+<br>
+<img src="docs/screenshots/settings.jpg" alt="Astryx Settings" width="100%">
+</details>
+
+## 🔨 Build
 
 ```bash
 cargo build --release
@@ -50,16 +88,26 @@ cargo build --release
 
 CurseForge needs `CURSEFORGE_API_KEY` at build time, or your own key in Settings.
 
-## Data
+## 📁 Data
 
 Linux default: `~/.local/share/astryx`. Override with `ASTRYX_DATA_DIR`.
 
-## Blood preview (experimental)
+## 🩸 Blood preview
 
-A Home screen prototype of Astryx written in [Blood](https://github.com/anomalyco/blood), in [`blood/`](blood/). It lists your instances and does not launch the game yet. The Rust launcher remains the supported version.
+> [!WARNING]
+> Experimental. It lists your instances and does not launch the game yet. The Rust launcher remains the supported version.
 
-Releases that include it provide `Astryx-blood-preview-linux-x86_64` (Linux, Vulkan, glibc 2.39+). It reads `$ASTRYX_DATA_DIR/instances`, or `~/Games/Nebula/instances` if unset.
+A Home screen prototype written in [Blood](https://github.com/anomalyco/blood), found in [`blood/`](blood/).
 
-## License
+<details>
+<summary><b>Details</b></summary>
+
+- Releases that include it provide `Astryx-blood-preview-linux-x86_64`
+- Needs Linux, Vulkan and glibc 2.39+
+- Reads `$ASTRYX_DATA_DIR/instances`, or `~/Games/Nebula/instances` if unset
+
+</details>
+
+## 📄 License
 
 MIT. See [LICENSE](LICENSE).

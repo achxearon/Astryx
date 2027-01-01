@@ -75,6 +75,40 @@ fn refresh(ctx: &egui::Context) {
     });
 }
 
+#[derive(Clone, Copy)]
+enum Icon {
+    Previous,
+    Play,
+    Pause,
+    Next,
+}
+
+/// Media icons are painted, so they don't depend on the font having the glyphs.
+fn icon(painter: &egui::Painter, kind: Icon, c: egui::Pos2, s: f32, colour: Color32) {
+    let at = |x: f32, y: f32| c + Vec2::new(x, y) * s;
+    let triangle = |tip: f32, base: f32| {
+        painter.add(egui::Shape::convex_polygon(vec![at(base, -6.0), at(tip, 0.0), at(base, 6.0)], colour, Stroke::NONE));
+    };
+    let bar = |from: f32, to: f32| {
+        painter.rect_filled(Rect::from_min_max(at(from, -6.0), at(to, 6.0)), Rounding::ZERO, colour);
+    };
+    match kind {
+        Icon::Previous => {
+            bar(-6.0, -4.0);
+            triangle(-4.0, 5.0);
+        }
+        Icon::Play => triangle(6.0, -4.0),
+        Icon::Pause => {
+            bar(-5.0, -1.5);
+            bar(1.5, 5.0);
+        }
+        Icon::Next => {
+            triangle(4.0, -5.0);
+            bar(4.0, 6.0);
+        }
+    }
+}
+
 /// Draws the card in `rect`; `s` is the Home design scale.
 pub(super) fn card(ui: &mut egui::Ui, ctx: &egui::Context, painter: &egui::Painter, rect: Rect, s: f32) {
     let now = ctx.input(|i| i.time);
@@ -99,20 +133,20 @@ pub(super) fn card(ui: &mut egui::Ui, ctx: &egui::Context, painter: &egui::Paint
         painter.text(egui::pos2(left, rect.center().y), Align2::LEFT_CENTER, "Nothing playing. Open a music player.", font(12.0), dim);
         return;
     };
-    let clip = painter.with_clip_rect(Rect::from_min_max(rect.min, egui::pos2(rect.right() - 150.0 * s, rect.bottom())));
+    let clip = painter.with_clip_rect(Rect::from_min_max(rect.min, egui::pos2(rect.right() - 118.0 * s, rect.bottom())));
     let title = if track.title.is_empty() { "Unknown track" } else { &track.title };
     clip.text(egui::pos2(left, rect.center().y - 9.0 * s), Align2::LEFT_CENTER, title, font(13.0), Color32::WHITE);
     clip.text(egui::pos2(left, rect.center().y + 10.0 * s), Align2::LEFT_CENTER, &track.artist, font(11.5), dim);
 
-    let toggle = if track.playing { "Pause" } else { "Play" };
-    for (n, (label, method)) in [("Prev", "Previous"), (toggle, "PlayPause"), ("Next", "Next")].into_iter().enumerate() {
-        let x = rect.right() - (144.0 - n as f32 * 48.0) * s;
-        let button = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(46.0 * s, rect.height()));
+    let toggle = if track.playing { Icon::Pause } else { Icon::Play };
+    for (n, (kind, method)) in [(Icon::Previous, "Previous"), (toggle, "PlayPause"), (Icon::Next, "Next")].into_iter().enumerate() {
+        let x = rect.right() - (114.0 - n as f32 * 36.0) * s;
+        let button = Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(34.0 * s, rect.height()));
         let response = ui
             .interact(button, egui::Id::new(("music", n)), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let colour = if response.hovered() { PURPLE } else { Color32::WHITE };
-        painter.text(button.center(), Align2::CENTER_CENTER, label, font(12.0), colour);
+        icon(painter, kind, button.center(), s, colour);
         if response.clicked() {
             let (bus, ctx) = (track.bus.clone(), ctx.clone());
             thread::spawn(move || {

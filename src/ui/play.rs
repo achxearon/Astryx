@@ -9,6 +9,17 @@ const CARD_W: f32 = 220.0;
 const CARD_H: f32 = 124.0;
 /// Distance between the left edges of two cards.
 const CARD_STEP: f32 = 229.0;
+/// Width of the menu that opens beside a card, and the room it takes in the row.
+const MENU_W: f32 = 140.0;
+const MENU_STEP: f32 = MENU_W + CARD_STEP - CARD_W;
+
+/// The card whose menu is open (or closing), and the last frame Home drew it.
+#[derive(Clone, Default)]
+struct CardMenu {
+    dir: String,
+    open: bool,
+    frame: u64,
+}
 
 /// A cropped picture with rounded corners.
 fn picture(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, uv: Rect, round: Rounding, tint: Color32) {
@@ -278,15 +289,39 @@ impl NebulaApp {
             let delta = ctx.input(|i| i.smooth_scroll_delta);
             scroll -= delta.x + delta.y;
         }
+        // The card menu sits in the row itself, pushing the later cards right.
+        let menu_id = egui::Id::new("home-card-menu");
+        let frame = ctx.cumulative_pass_nr();
+        let mut menu: CardMenu = ctx.data(|d| d.get_temp(menu_id)).unwrap_or_default();
+        if frame > menu.frame + 1 {
+            menu = CardMenu::default();
+        }
+        menu.frame = frame;
+        // Each card animates its own gap, so switching menus glides too.
+        let spreads: Vec<f32> = instances
+            .iter()
+            .map(|i| {
+                let open = menu.open && menu.dir == i.dir;
+                egui::emath::easing::cubic_in_out(ctx.animate_bool_with_time(menu_id.with(&i.dir), open, 0.32))
+            })
+            .collect();
+        // How far the cards before slot `n` have been pushed.
+        let push = |n: usize| spreads.iter().take(n).sum::<f32>() * MENU_STEP;
+        let shift = push(instances.len());
+        // Scroll along if the menu would open past the window's edge.
+        if let Some(at) = instances.iter().position(|i| menu.open && i.dir == menu.dir).filter(|&at| spreads[at] < 1.0) {
+            let right = 54.0 + at as f32 * CARD_STEP + CARD_W + push(at) + MENU_STEP * spreads[at] + 8.0;
+            scroll = scroll.max(right * s - screen.width());
+        }
         // One extra slot for the "new instance" card.
-        let end = 54.0 + (instances.len() + 1) as f32 * CARD_STEP;
+        let end = 54.0 + (instances.len() + 1) as f32 * CARD_STEP + shift;
         scroll = scroll.clamp(0.0, (end * s - screen.width()).max(0.0));
         ctx.data_mut(|d| d.insert_temp(scroll_id, scroll));
         let cards = painter.with_clip_rect(row);
         let round = Rounding::same(8.0 * s);
         for n in 0..=instances.len() {
             let inst = instances.get(n);
-            let min = bottom(54.0 + n as f32 * CARD_STEP, 601.0) - Vec2::new(scroll, 0.0);
+            let min = bottom(54.0 + n as f32 * CARD_STEP + push(n), 601.0) - Vec2::new(scroll, 0.0);
             let slot = Rect::from_min_size(min, Vec2::new(CARD_W, CARD_H) * s);
             if !slot.intersects(row) {
                 continue;
@@ -333,9 +368,61 @@ impl NebulaApp {
             } else if card.clicked() {
                 pick = Some(inst.dir.clone());
             }
-            actions(&card, Some(&inst.dir), &mut manage, &mut copy, &mut go_new, &mut go_import, &mut delete);
+            if card.secondary_clicked() {
+                menu.open = !(menu.open && menu.dir == inst.dir);
+                menu.dir = inst.dir.clone();
+            }
             card.on_hover_text("Double-click to launch");
         }
+
+        for (at, (inst, &spread)) in instances.iter().zip(&spreads).enumerate() {
+            if spread <= 0.0 {
+                continue;
+            }
+            let active = menu.open && menu.dir == inst.dir;
+            let min = bottom(54.0 + at as f32 * CARD_STEP + CARD_STEP + push(at), 601.0) - Vec2::new(scroll, 0.0);
+            let panel = Rect::from_min_size(min, Vec2::new(MENU_W * spread, CARD_H) * s);
+            let visible = panel.intersect(row);
+            let mut p = painter.with_clip_rect(visible);
+            p.multiply_opacity(spread);
+            p.rect_filled(panel, Rounding::same(8.0 * s), ui::CARD);
+            let red = Color32::from_rgb(240, 120, 120);
+            let rows = [("Manage", 6.0), ("Duplicate", 28.0), ("New instance", 50.0), ("Import modpack", 72.0), ("Delete instance", 98.0)];
+            let mut chosen = None;
+            for (n, (label, y)) in rows.into_iter().enumerate() {
+                let item = Rect::from_min_size(panel.min + Vec2::new(0.0, y * s), Vec2::new(MENU_W, 21.0) * s);
+                let response = ui
+                    .interact(item.intersect(visible), menu_id.with((&inst.dir, n)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.hovered() {
+                    p.rect_filled(item, Rounding::ZERO, Color32::from_white_alpha(22));
+                }
+                let colour = if n == 4 { red } else { Color32::WHITE };
+                p.text(item.left_center() + Vec2::new(12.0 * s, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(12.0 * s), colour);
+                if response.clicked() && active {
+                    chosen = Some(n);
+                }
+            }
+            p.hline(panel.x_range(), panel.top() + 95.5 * s, Stroke::new(1.0_f32, Color32::from_white_alpha(30)));
+            if !active {
+                continue;
+            }
+            match chosen {
+                Some(0) => manage = Some(menu.dir.clone()),
+                Some(1) => copy = Some(menu.dir.clone()),
+                Some(2) => go_new = true,
+                Some(3) => go_import = true,
+                Some(4) => delete = Some(menu.dir.clone()),
+                _ => {}
+            }
+            // A choice, a click elsewhere or Escape closes it.
+            let outside = ctx.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| !visible.contains(p)));
+            if chosen.is_some() || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                menu.open = false;
+                ctx.request_repaint();
+            }
+        }
+        ctx.data_mut(|d| d.insert_temp(menu_id, menu));
 
         if let Some(dir) = pick {
             ctx.data_mut(|d| d.insert_temp(selected_id(), dir));

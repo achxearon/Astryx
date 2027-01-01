@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg?v=6" alt="Astryx Home" width="100%">
+  <img src="docs/screenshots/home.jpg?v=7" alt="Astryx Home" width="100%">
 </p>
 
 ## Download

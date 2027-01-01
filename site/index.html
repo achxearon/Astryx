@@ -92,7 +92,7 @@ section{padding:48px 0}
 <div class="side">
 <p class="muted">Astryx manages instances, mod loaders, mods and Java on Linux and Windows. Written in Rust, soon in Blood.</p>
 <div class="actions"><a class="btn primary" href="https://github.com/achxearon/Astryx/releases/latest">Download</a><a class="btn" href="https://github.com/achxearon/Astryx">View source</a></div>
-<div class="tags"><span><b>release</b><i id="version">v0.1.31</i></span><span><b>platform</b><i>Linux | Windows</i></span><span><b>license</b><i>MIT</i></span></div>
+<div class="tags"><span><b>release</b><i id="version">v0.1.31</i></span><span><b>platform</b><i>Linux | Windows</i></span><span><b>languages</b><i id="languages">Rust | HTML</i></span><span><b>license</b><i>MIT</i></span></div>
 </div>
 </div>
 <pre id="hole" aria-hidden="true"></pre>
@@ -167,6 +167,12 @@ section{padding:48px 0}
     fetch("https://api.github.com/repos/achxearon/Astryx/releases/latest")
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((r) => { document.getElementById("version").textContent = r.tag_name; })
+      .catch(() => {});
+  </script>
+  <script>
+    fetch("https://api.github.com/repos/achxearon/Astryx/languages")
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((r) => { document.getElementById("languages").textContent = Object.keys(r).slice(0, 3).join(" | ") || "Rust | HTML"; })
       .catch(() => {});
   </script>
 </body>

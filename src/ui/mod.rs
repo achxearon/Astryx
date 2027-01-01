@@ -9,7 +9,6 @@ pub(crate) use dash::Dash;
 pub(crate) use blackhole::BlackHole;
 mod detail;
 mod help;
-mod intro;
 mod logs;
 pub(crate) mod motion;
 pub(crate) use logs::LogState;

@@ -102,7 +102,7 @@ A Home screen prototype written in [Blood](https://github.com/anomalyco/blood), 
 <details>
 <summary><b>Details</b></summary>
 
-- Releases that include it provide `Astryx-blood-preview-linux-x86_64`
+- Version 0.0.1: [download the preview](https://github.com/achxearon/Astryx/releases/tag/blood-v0.0.1)
 - Needs Linux, Vulkan and glibc 2.39+
 - Reads `$ASTRYX_DATA_DIR/instances`, or `~/Games/Nebula/instances` if unset
 

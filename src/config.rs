@@ -103,9 +103,6 @@ pub struct Config {
     /// Carry game settings and the server list from the instance played last.
     #[serde(default)]
     pub share_settings: bool,
-    /// Logo splash on startup.
-    #[serde(default = "default_true")]
-    pub show_intro: bool,
     /// Black hole animation while an instance starts.
     #[serde(default = "default_true")]
     pub launch_animation: bool,
@@ -130,7 +127,6 @@ impl Default for Config {
             show_cover_art: true,
             discord_presence: true,
             show_server: true,
-            show_intro: true,
             share_settings: false,
             launch_animation: true,
         }

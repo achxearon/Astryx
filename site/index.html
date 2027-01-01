@@ -51,6 +51,29 @@ html{scroll-behavior:smooth;color-scheme:dark}
 a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3px}
 @media (max-width:600px){nav{gap:16px}.hero{padding-top:56px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.page{overflow-x:hidden}
+.hero{padding:40px 0 24px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px}
+.hero .side{margin-top:20px;max-width:440px}
+h1 em{font-style:normal;color:#a78bfa}
+#hole{justify-self:center;margin:0;color:#a78bfa;font:14px/1.2 ui-monospace,"DejaVu Sans Mono",monospace;white-space:pre}
+.meta{padding:12px 0 40px}
+.strip{background:#a78bfa;color:#0c0c0e;font-weight:600;font-size:13px}
+.strip ul{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;list-style:none;margin:0 auto;padding:14px 0}
+section{padding:48px 0}
+.grid{grid-template-columns:repeat(3,1fr);gap:1px;margin-top:24px;background:#28282e;border:1px solid #28282e}
+.grid article{border:0;background:#121215;padding:22px;transition:background .15s}
+.grid article:hover{background:#1a1822}
+.grid h3::before{content:"";display:block;width:10px;height:10px;background:#a78bfa;margin-bottom:14px}
+.dls{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}
+.dls .dl,.dls .dl:first-of-type{margin:0;border:1px solid #28282e;background:#121215;padding:24px;flex-direction:column;align-items:flex-start;justify-content:space-between}
+.dls .dl div{flex:0 0 auto}
+@media (max-width:860px){.hero,.dls{grid-template-columns:1fr}.grid{grid-template-columns:1fr}#hole{font-size:min(2.2vw,12px)}.hero{padding-top:32px}}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;font-size:12px}
+.tags span{display:inline-flex}
+.tags b,.tags i{font-style:normal;font-weight:400;padding:2px 8px}
+.tags b{background:#55555c;color:#fff}
+.tags i{background:#6e63c9;color:#fff}
+.shot{margin-bottom:40px}
   </style>
 </head>
 <body>
@@ -64,11 +87,15 @@ a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3p
 <main>
 <div class="wrap">
 <div class="hero">
-<h1>A native Minecraft launcher.</h1>
+<div>
+<h1>A native <em>Minecraft</em> launcher.</h1>
 <div class="side">
-<p class="muted">Astryx manages instances, mod loaders, mods and Java on Linux and Windows. Written in Rust.</p>
+<p class="muted">Astryx manages instances, mod loaders, mods and Java on Linux and Windows. Written in Rust, soon in Blood.</p>
 <div class="actions"><a class="btn primary" href="https://github.com/achxearon/Astryx/releases/latest">Download</a><a class="btn" href="https://github.com/achxearon/Astryx">View source</a></div>
+<div class="tags"><span><b>release</b><i id="version">v0.1.31</i></span><span><b>platform</b><i>Linux | Windows</i></span><span><b>license</b><i>MIT</i></span></div>
 </div>
+</div>
+<pre id="hole" aria-hidden="true"></pre>
 </div>
 <div class="shot">
 <div class="tabs" role="group" aria-label="Launcher screenshot">
@@ -77,9 +104,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3p
 </div>
 <img id="launcher-shot" src="assets/screenshots/home.jpg" alt="Astryx launcher screenshot">
 </div>
-<p class="meta muted">Free and open source · MIT license</p>
 </div>
-<div class="line"><section class="wrap" id="features"><h2>Features</h2><div class="grid">
+<div class="strip"><ul class="wrap"><li>Fabric</li><li>Quilt</li><li>NeoForge</li><li>Forge</li><li>Modrinth</li><li>CurseForge</li><li>Prism import</li></ul></div>
+<div><section class="wrap" id="features"><h2>Features</h2><div class="grid">
 <article><h3>Instances &amp; versions</h3><p class="muted">Keep separate game folders, configure Java and memory per instance, duplicate setups, and back up worlds.</p></article>
 <article><h3>Mod loaders</h3><p class="muted">Play with Fabric, Quilt, NeoForge or Forge. Astryx selects or downloads the appropriate Java version for you.</p></article>
 <article><h3>Mods &amp; content</h3><p class="muted">Find mods, resource packs and shaders through Modrinth and CurseForge. Import Modrinth, CurseForge and Prism packs.</p></article>
@@ -88,8 +115,8 @@ a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3p
 <article><h3>Useful extras</h3><p class="muted">Self-updates, plain-language crash messages, shared settings, server lists and Discord presence.</p></article>
 </div></section></div>
 <div class="line"><section class="wrap" id="download"><h2>Download</h2>
-<div class="dl" style="margin-top:32px"><div><h3>Linux</h3><p class="muted">AppImage, x86_64. Run <code>chmod +x Astryx-x86_64.AppImage</code>, then launch.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a></div>
-<div class="dl"><div><h3>Windows</h3><p class="muted">Portable executable, x86_64. Unsigned: if SmartScreen appears, choose More info, then Run anyway.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a></div>
+<div class="dls"><div class="dl"><div><h3>Linux</h3><p class="muted">AppImage, x86_64. Run <code>chmod +x Astryx-x86_64.AppImage</code>, then launch.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a></div>
+<div class="dl"><div><h3>Windows</h3><p class="muted">Portable executable, x86_64. Unsigned: if SmartScreen appears, choose More info, then Run anyway.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a></div></div>
 </section></div>
 </main>
 <div class="line"><footer class="wrap muted"><span>© 2027 achxearon · Not affiliated with Mojang or Microsoft.</span><a href="https://github.com/achxearon/Astryx/releases/latest">Releases</a></footer></div>
@@ -108,6 +135,39 @@ a:focus-visible,button:focus-visible{outline:2px solid #a78bfa;outline-offset:3p
         });
       });
     })();
+  </script>
+  <script>
+    (() => {
+      const pre = document.getElementById("hole"), SHADES = ".:-=+*#%@", COLS = 64, ROWS = 15;
+      const frame = (t) => {
+        let out = "";
+        for (let row = 0; row < ROWS; row++) {
+          for (let col = 0; col < COLS; col++) {
+            const x = col - (COLS - 1) / 2, y = (row - (ROWS - 1) / 2) * 2;
+            const r = Math.hypot(x, y), dx = x / 30, dy = y / 6.5, d = Math.hypot(dx, dy);
+            let light = 0;
+            if (d >= 0.36 && d < 1.05 && (y > 0 || r > 11.5)) {
+              light = (1.15 - d) * (0.75 + 0.45 * Math.sin(Math.atan2(dy, dx) * 3 - t * 2.4 / d + d * 11));
+            } else if (r >= 10) {
+              light = Math.max(0, 1 - Math.abs(r - 11.5) / 2.6) * (0.65 + 0.2 * Math.sin(Math.atan2(y, x) * 2 - t * 1.6));
+            }
+            out += light < 0.08 ? " " : SHADES[Math.floor(Math.min(light, 1) * (SHADES.length - 1))];
+          }
+          out += "\n";
+        }
+        pre.textContent = out;
+      };
+      frame(0);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        setInterval(() => { if (!document.hidden) frame(performance.now() / 1000); }, 80);
+      }
+    })();
+  </script>
+  <script>
+    fetch("https://api.github.com/repos/achxearon/Astryx/releases/latest")
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((r) => { document.getElementById("version").textContent = r.tag_name; })
+      .catch(() => {});
   </script>
 </body>
 </html>

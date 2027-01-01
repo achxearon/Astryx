@@ -92,22 +92,6 @@ CurseForge access requires an API key, supplied through `CURSEFORGE_API_KEY` at 
 
 On Linux, data is stored in `~/.local/share/astryx` by default. Set `ASTRYX_DATA_DIR` to use a different location.
 
-## Blood Preview
-
-> [!WARNING]
-> Experimental. It lists your instances and does not launch the game yet. The Rust launcher remains the supported version.
-
-A Home screen prototype written in [Blood](https://github.com/anomalyco/blood), found in [`blood/`](blood/).
-
-<details>
-<summary><b>Details</b></summary>
-
-- Version 0.0.2: [download the preview](https://github.com/achxearon/Astryx/releases/tag/blood-v0.0.2)
-- Needs Linux, Vulkan and glibc 2.39+
-- Reads `$ASTRYX_DATA_DIR/instances`, or `~/Games/Nebula/instances` if unset
-
-</details>
-
 ## License
 
 Released under the MIT License. See [LICENSE](LICENSE).

@@ -60,8 +60,33 @@ jobs:
           name: windows
           path: Astryx-windows-x86_64.exe
 
+  blood:
+    # Experimental preview: a failure here must not block the release.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19 libwayland-dev libxcb1-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
+          curl -fsSL -o wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.0.0/wgpu-linux-x86_64-release.zip
+          unzip -q wgpu.zip -d "$HOME/wgpu"
+          rm "$HOME/wgpu/lib/libwgpu_native.so"   # link statically
+          printf '#!/bin/sh\nexec clang-19 -DUI_LINUX_HAS_WGPU=1 -I"%s/include" -L"%s/lib" "$@"\n' "$HOME/wgpu" "$HOME/wgpu" > "$HOME/wgpu/wgpu-clang"
+          chmod +x "$HOME/wgpu/wgpu-clang"
+          curl -fsSL -o install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+          sh install.sh --version 0.0.30
+      - name: Build
+        working-directory: blood
+        run: BLOOD_CC="$HOME/wgpu/wgpu-clang" "$HOME/.blood/bin/blood" build astryxblood.main -o ../Astryx-blood-preview-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blood
+          path: Astryx-blood-preview-linux-x86_64
+
   release:
-    needs: [linux, windows]
+    needs: [linux, windows, blood]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -73,3 +98,6 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          body: |
+            ## Blood preview (experimental)
+            `Astryx-blood-preview-linux-x86_64`: early rewrite in the Blood language. Lists your instances only; it does not launch the game yet. Linux with Vulkan, glibc 2.39+. Run `chmod +x` first.

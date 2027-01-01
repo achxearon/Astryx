@@ -80,6 +80,23 @@ section{padding:48px 0}
 details{border-bottom:1px solid #28282e}
 summary{cursor:pointer;padding:16px 0;font-weight:600}
 details p{padding-bottom:16px}
+.shot img#launcher-shot{aspect-ratio:1440/900;object-fit:contain;cursor:zoom-in}
+.tabs{flex-wrap:wrap}
+.bar{height:2px;background:#a78bfa;transform-origin:left;transform:scaleX(0)}
+.bar.run{animation:fill 5s linear forwards}
+.shot:hover .bar,.shot:focus-within .bar{animation-play-state:paused}
+@keyframes fill{to{transform:scaleX(1)}}
+@keyframes enter{from{opacity:0;transform:translateX(24px)}}
+@keyframes zoom{from{opacity:0;transform:scale(.94)}}
+.shot{overflow:hidden}
+#launcher-shot.enter{animation:enter .35s ease-out}
+dialog{padding:0;border:1px solid #303037;background:#0c0c0e;max-width:96vw}
+dialog[open]{animation:zoom .2s ease-out}
+dialog::backdrop{background:rgba(0,0,0,.85)}
+dialog img{display:block;max-width:100%;max-height:90vh;cursor:zoom-out}
+@media (prefers-reduced-motion:reduce){.bar,#launcher-shot.enter,dialog[open]{animation:none}}
+details ul{margin:0;padding:0 0 16px 20px}
+@media (max-width:600px){nav a[href="#features"]{display:none}}
   </style>
 </head>
 <body>
@@ -87,6 +104,7 @@ details p{padding-bottom:16px}
 <header style="border-bottom:1px solid #222227"><nav class="wrap" aria-label="Main navigation">
 <a class="brand" href="#"><img src="assets/icon.png" alt="">Astryx</a>
 <a class="muted" href="#features">Features</a>
+<a class="muted" href="#changelog">Changelog</a>
 <a class="muted" href="https://github.com/achxearon/Astryx">GitHub</a>
 <a class="btn" href="#download">Download</a>
 </nav></header>
@@ -106,9 +124,13 @@ details p{padding-bottom:16px}
 <div class="shot">
 <div class="tabs" role="group" aria-label="Launcher screenshot">
 <button type="button" data-shot="home" aria-pressed="true">Home</button>
+<button type="button" data-shot="browse" aria-pressed="false" hidden>Browse</button>
+<button type="button" data-shot="instance" aria-pressed="false" hidden>Instance</button>
+<button type="button" data-shot="skins" aria-pressed="false" hidden>Skins</button>
 <button type="button" data-shot="settings" aria-pressed="false">Settings</button>
 </div>
 <img id="launcher-shot" src="assets/screenshots/home.jpg" alt="Astryx launcher screenshot">
+<div class="bar"></div>
 </div>
 </div>
 <div class="strip"><ul class="wrap"><li>Fabric</li><li>Quilt</li><li>NeoForge</li><li>Forge</li><li>Modrinth</li><li>CurseForge</li><li>Prism import</li></ul></div>
@@ -124,24 +146,41 @@ details p{padding-bottom:16px}
 <div class="dls"><div class="dl"><div><h3>Linux</h3><p class="muted">AppImage, x86_64. Run <code>chmod +x Astryx-x86_64.AppImage</code>, then launch.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a></div>
 <div class="dl"><div><h3>Windows</h3><p class="muted">Portable executable, x86_64. Unsigned: if SmartScreen appears, choose More info, then Run anyway.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a></div></div>
 </section></div>
-<div class="line" id="news-wrap" hidden><section class="wrap"><h2>What’s new</h2><p class="muted" id="news-title"></p><p id="news-body"></p><a class="btn" id="news-link" href="https://github.com/achxearon/Astryx/releases">Release notes</a></section></div>
+<div class="line"><section class="wrap" id="changelog"><h2>Changelog</h2><div class="faq"><details open><summary>0.1.31 (2027-01-01)</summary><ul class="muted"><li>Opens fullscreen, without the intro splash</li><li>Animated ASCII black hole on Home</li><li>Now-playing card with media controls</li><li>Delete an instance from its right-click menu</li></ul></details><details><summary>0.1.30 (2026-12-30)</summary><ul class="muted"><li>Mod updates list with Update all</li><li>Server icon, ping, player count and MOTD</li><li>Screenshots and 7-day playtime on Home</li></ul></details><details><summary>0.1.29 (2026-12-30)</summary><ul class="muted"><li>Crash popup that names the suspect mod</li><li>Import CurseForge and Prism packs</li><li>Share settings between instances, duplicate from Home</li></ul></details><details><summary>0.1.28 (2026-12-29)</summary><ul class="muted"><li>New Home screen, side bar and logo</li><li>Playtime stats, Jump back in and What&#x27;s new</li></ul></details><details><summary>0.1.27 (2026-12-27)</summary><ul class="muted"><li>Join a server in one click</li></ul></details><details><summary>0.1.26 (2026-12-24)</summary><ul class="muted"><li>Pre-launch mod check and better mod updates</li><li>Change an instance&#x27;s Minecraft version and loader</li><li>Endless scrolling in Browse</li></ul></details></div></section></div>
 <div class="line"><section class="wrap" id="faq"><h2>FAQ</h2><div class="faq"><details><summary>Is Astryx free?</summary><p class="muted">Yes. It is open source under the MIT license.</p></details><details><summary>Do I need to install Java?</summary><p class="muted">No. Astryx selects or downloads the appropriate Java version for you.</p></details><details><summary>Can I use an offline account?</summary><p class="muted">Yes, for singleplayer and offline-mode servers.</p></details><details><summary>Why does Windows show a warning?</summary><p class="muted">The executable is unsigned. In SmartScreen, choose More info, then Run anyway.</p></details></div></section></div>
 </main>
 <div class="line"><footer class="wrap muted"><span>© 2027 achxearon · Not affiliated with Mojang or Microsoft.</span><a href="https://github.com/achxearon/Astryx/releases/latest">Releases</a></footer></div>
 </div>
+  <dialog id="zoom" aria-label="Enlarged screenshot"><img alt=""></dialog>
   <script>
     (() => {
-      const shot = document.getElementById("launcher-shot");
-      const tabs = document.querySelectorAll("[data-shot]");
-      const base = "assets/screenshots/";
+      const shot = document.getElementById("launcher-shot"), bar = document.querySelector(".bar");
+      const tabs = [...document.querySelectorAll("[data-shot]")], zoom = document.getElementById("zoom");
+      const src = (n) => "assets/screenshots/" + n + ".jpg";
+      const restart = (el, name) => { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); };
+      const show = (tab) => {
+        shot.src = src(tab.dataset.shot);
+        shot.alt = "Astryx " + tab.dataset.shot + " screen";
+        tabs.forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
+        restart(shot, "enter");
+        restart(bar, "run");
+      };
       tabs.forEach((tab) => {
-        tab.addEventListener("click", () => {
-          const name = tab.dataset.shot;
-          shot.src = base + name + ".jpg";
-          shot.alt = "Astryx " + name + " screen";
-          tabs.forEach((item) => item.setAttribute("aria-pressed", String(item === tab)));
-        });
+        tab.addEventListener("click", () => show(tab));
+        if (tab.hidden) {
+          const probe = new Image();
+          probe.onload = () => { tab.hidden = false; };
+          probe.src = src(tab.dataset.shot);
+        }
       });
+      bar.addEventListener("animationend", () => {
+        const open = tabs.filter((t) => !t.hidden);
+        const i = open.findIndex((t) => t.getAttribute("aria-pressed") === "true");
+        if (!zoom.open) show(open[(i + 1) % open.length]); else restart(bar, "run");
+      });
+      shot.addEventListener("click", () => { zoom.firstElementChild.src = shot.src; zoom.showModal(); });
+      zoom.addEventListener("click", () => zoom.close());
+      bar.classList.add("run");
     })();
   </script>
   <script>
@@ -181,20 +220,6 @@ details p{padding-bottom:16px}
     fetch("https://api.github.com/repos/achxearon/Astryx/languages")
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((r) => { document.getElementById("languages").textContent = Object.keys(r).slice(0, 3).join(" | ") || "Rust | HTML"; })
-      .catch(() => {});
-  </script>
-  <script>
-    fetch("https://api.github.com/repos/achxearon/Astryx/releases?per_page=10")
-      .then((r) => r.ok ? r.json() : Promise.reject())
-      .then((list) => {
-        const r = list.find((x) => !x.prerelease && !x.draft);
-        if (!r || !r.body) return;
-        const text = r.body.replace(/^#+\s*/gm, "").replace(/[*`]/g, "").trim();
-        document.getElementById("news-title").textContent = r.tag_name + " · " + new Date(r.published_at).toLocaleDateString("en", { dateStyle: "medium" });
-        document.getElementById("news-body").textContent = text.length > 500 ? text.slice(0, 500).trimEnd() + "…" : text;
-        document.getElementById("news-link").href = r.html_url;
-        document.getElementById("news-wrap").hidden = false;
-      })
       .catch(() => {});
   </script>
 </body>

@@ -1,17 +1,66 @@
 namespace astryxblood
 
-@derive(Copy, Eq) enum Msg { Pick(u64), Play }
-struct State { names: Vec<str>, selected: u64 = 0, note: bool = false }
+@derive(Copy, Eq) enum Msg { Pick(u64), Play, More, Side(u64) }
+struct State { base: str, player: str, cards: Vec<Card>, selected: u64 = 0, note: str = "" }
+struct Card { name: str, info: str, mods: u64 }
 
-fn instances() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
-    let out: Vec<str> = Vec.new()
-    let dir = match std.sys.Env.var("ASTRYX_DATA_DIR") {
-        .Some(d) => "${d}/instances"
-        .None => "${std.sys.Env.var("HOME").unwrap_or(".")}/Games/Nebula/instances"
+@derive(std.Json) struct Meta { minecraft: str = "", loader: str = "Vanilla" }
+@derive(std.Json) struct Account { uuid: str = "", name: str = "" }
+@derive(std.Json) struct Accounts { active: str = "", accounts: Vec<Account> = [] }
+
+fn base_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("ASTRYX_DATA_DIR") {
+        .Some(d) => "${d}"
+        .None => "${std.sys.Env.var("HOME").unwrap_or(".")}/Games/Nebula"
     }
+}
+
+fn player(base: str) -> str needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text("${base}/auth/accounts.json")
+    match read {
+        .Some(text) => match try std.json.decode<Accounts>(text) {
+            .Ok(store) => {
+                for a in store.accounts {
+                    if a.uuid == store.active { return "${a.name}" }
+                }
+                "PLAYER"
+            }
+            .Err(_) => "PLAYER"
+        }
+        .None => "PLAYER"
+    }
+}
+
+fn mod_count(dir: str) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
     match try std.sys.Fs.list(dir) {
         .Ok(entries) => for e in entries {
-            if e.kind == .Dir { out.push("${e.name}") }
+            let file = "${e.name}"
+            if file.ends_with(".jar") { n += 1 }
+        }
+        .Err(_) => {}
+    }
+    n
+}
+
+fn card(base: str, name: str) -> Card needs { std.sys.Fs } {
+    let dir = "${base}/instances/${name}"
+    let read: Option<str> = try std.sys.Fs.read_text("${dir}/nebula-instance.json")
+    let info = match read {
+        .Some(text) => match try std.json.decode<Meta>(text) {
+            .Ok(m) => "${m.loader} · ${m.minecraft}"
+            .Err(_) => "Unknown version"
+        }
+        .None => "Unknown version"
+    }
+    Card { name: "${name}", info: info, mods: mod_count("${dir}/mods") }
+}
+
+fn instances(base: str) -> Vec<Card> needs { std.sys.Fs } {
+    let out: Vec<Card> = Vec.new()
+    match try std.sys.Fs.list("${base}/instances") {
+        .Ok(entries) => for e in entries {
+            if e.kind == .Dir { out.push(card(base, "${e.name}")) }
         }
         .Err(_) => {}
     }
@@ -27,45 +76,73 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let tile = ui.Color.srgb(38u8, 35u8, 50u8, 1.0)
 
     let root = v.style(ui.Style { bg: .Some(black), pad: ui.Insets.all(8.0) })
-    let side = v.style(ui.Style { pad: ui.Insets.xy(4.0, 12.0) })
-    let main = v.style(ui.Style { bg: .Some(panel), radius: 12.0, pad: ui.Insets.all(28.0) })
+    let side = v.style(ui.Style { pad: ui.Insets.xy(2.0, 12.0) })
+    let main = v.style(ui.Style { bg: .Some(panel), radius: 14.0, pad: ui.Insets.all(28.0) })
     let hello = v.style(ui.Style { color: .Some(white), font: ui.Font.sized(18.0, 0u8) })
     let name = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(36.0, 0u8) })
     let sub = v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(12.0, 0u8) })
     let head = v.style(ui.Style { color: .Some(white), font: ui.Font.sized(22.0, 0u8) })
-    let play = v.style(ui.Style { bg: .Some(violet), color: .Some(black), radius: 8.0, pad: ui.Insets.xy(44.0, 9.0) })
-    let icon = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(22.0, 0u8), pad: ui.Insets.all(6.0) })
+    let head2 = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(22.0, 0u8) })
+    let play = v.style(ui.Style { bg: .Some(violet), color: .Some(black), radius: 6.0, pad: ui.Insets.xy(44.0, 9.0) })
+    let more = v.style(ui.Style { bg: .Some(tile), hover_bg: .Some(panel), color: .Some(white), radius: 6.0, pad: ui.Insets.xy(14.0, 9.0) })
+    let icon = v.style(ui.Style { color: .Some(white), hover_bg: .Some(tile), radius: 6.0, font: ui.Font.sized(20.0, 0u8), pad: ui.Insets.all(7.0) })
+    let logo = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(28.0, 0u8) })
 
     v.row("root", ui.Box { h: .Fill, gap: 8.0, style: root }) { mut v =>
-        v.col("side", ui.Box { w: .Fixed(40.0), h: .Fill, gap: 16.0, align: .Center, style: side }) { mut v =>
-            v.text("logo", "◒", icon)
-            v.text("home", "⌂", icon)
+        v.col("side", ui.Box { w: .Fixed(44.0), h: .Fill, gap: 10.0, align: .Center, style: side }) { mut v =>
+            v.text("logo", "◒", logo)
+            v.spacer("top", .Fixed(1.0), .Fixed(60.0))
+            let glyphs = ["⌂", "♙", "◎", "≡", "⚙"]
+            for i in 0..5 {
+                v.row_ix(i, ui.Box { w: .Hug, style: icon }) { mut v =>
+                    v.on_click(.Side(i))
+                    v.label(glyphs[i])
+                }
+            }
+            v.spacer("fill", .Fixed(1.0), .Fill)
+            v.row("help", ui.Box { w: .Hug, style: icon }) { mut v =>
+                v.on_click(.Side(5))
+                v.label("?")
+            }
         }
         v.col("main", ui.Box { h: .Fill, gap: 8.0, style: main }) { mut v =>
             v.text("hello", "WELCOME BACK", hello)
-            v.text("player", "PLAYER", name)
-            if s.names.len() > 0 {
-                v.text("current", "${s.names[s.selected]}", sub)
+            v.text("player", "${s.player}", name)
+            if s.cards.len() > 0 {
+                let c = s.cards[s.selected]
+                v.text("current", "${c.name} · ${c.info} · ${c.mods} mods", sub)
                 v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
                     v.row("play", ui.Box { w: .Hug, style: play }) { mut v =>
                         v.on_click(.Play)
                         v.label("▶  Play")
                     }
+                    v.row("more", ui.Box { w: .Hug, style: more }) { mut v =>
+                        v.on_click(.More)
+                        v.label("•••")
+                    }
                 }
             }
-            if s.note { v.text("note", "Launching isn't supported in this preview yet.", sub) }
-            v.spacer("gap", .Fixed(1.0), .Fixed(100.0))
-            v.text("title", "Your Instances", head)
-            if s.names.len() == 0 { v.text("none", "No instances found.", sub) }
-            for r in 0..((s.names.len() + 3) / 4) {
+            v.text("note", "${s.note}", sub)
+            v.spacer("push", .Fixed(1.0), .Fill)
+            v.row("title", ui.Box { gap: 6.0 }) { mut v =>
+                v.text("your", "Your", head)
+                v.text("inst", "Instances", head2)
+            }
+            let total = s.cards.len() + 1
+            for r in 0..((total + 5) / 6) {
                 v.row_ix(r, ui.Box { gap: 10.0 }) { mut v =>
-                    for i in (r * 4)..(r * 4 + 4) {
-                        if i < s.names.len() {
-                            let border = if i == s.selected { violet } else { tile }
-                            let card = v.style(ui.Style { bg: .Some(tile), hover_bg: .Some(panel), radius: 8.0, border_w: 2.0, border: .Some(border), pad: ui.Insets.all(10.0), color: .Some(white) })
-                            v.col_ix(i, ui.Box { w: .Fixed(170.0), h: .Fixed(96.0), justify: .End, style: card }) { mut v =>
+                    for i in (r * 6)..(r * 6 + 6) {
+                        if i < total {
+                            let border = if i == s.selected && i < s.cards.len() { violet } else { tile }
+                            let st = v.style(ui.Style { bg: .Some(tile), hover_bg: .Some(black), radius: 8.0, border_w: 2.0, border: .Some(border), pad: ui.Insets.all(10.0), color: .Some(white) })
+                            v.col_ix(i, ui.Box { w: .Fixed(170.0), h: .Fixed(110.0), justify: .End, gap: 2.0, style: st }) { mut v =>
                                 v.on_click(.Pick(i))
-                                v.label("${s.names[i]}")
+                                if i < s.cards.len() {
+                                    v.label("${s.cards[i].name}")
+                                    v.text("info", "${s.cards[i].info}", sub)
+                                } else {
+                                    v.label("+  New instance")
+                                }
                             }
                         }
                     }
@@ -78,15 +155,29 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Pick(i) => {
-            s.selected = i
-            s.note = false
+            if i < s.cards.len() {
+                s.selected = i
+                s.note = ""
+            } else {
+                s.note = "Creating instances isn't in the Blood preview yet."
+            }
         }
-        .Play => s.note = true
+        .Play => s.note = "Launching isn't in the Blood preview yet."
+        .More => {
+            let c = s.cards[s.selected]
+            s.note = "Folder: ${s.base}/instances/${c.name}"
+        }
+        .Side(i) => s.note = if i == 0 { "" } else { "This page isn't in the Blood preview yet." }
     }
     move cmds
 }
 
 pub fn main() -> u8 {
-    let names = provide { std.sys.Host } { instances() }
-    provide { ui.WindowHost } { ui.run("Astryx Blood", 900.0, 600.0, State { names: names }, draw, on) }
+    let state = provide { std.sys.Host } {
+        let base = base_dir()
+        let who = player(base)
+        let cards = instances(base)
+        State { base: base, player: who, cards: cards }
+    }
+    provide { ui.WindowHost } { ui.run("Astryx Blood", 1280.0, 800.0, state, draw, on) }
 }

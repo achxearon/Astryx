@@ -1,7 +1,7 @@
 namespace astryxblood
 
-@derive(Copy, Eq) enum Msg { Pick(u64) }
-struct State { names: Vec<str>, selected: u64 = 0 }
+@derive(Copy, Eq) enum Msg { Pick(u64), Play }
+struct State { names: Vec<str>, selected: u64 = 0, note: bool = false }
 
 fn instances() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<str> = Vec.new()
@@ -19,20 +19,57 @@ fn instances() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
-    let card = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(12.0) })
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
-        v.label("Astryx · Blood preview")
-        if s.names.len() == 0 {
-            v.label("No instances found.")
-        } else {
-            v.label("Selected: ${s.names[s.selected]}")
+    let violet = ui.Color.srgb(167u8, 139u8, 250u8, 1.0)
+    let white = ui.Color.srgb(240u8, 240u8, 244u8, 1.0)
+    let dim = ui.Color.srgb(160u8, 160u8, 170u8, 1.0)
+    let black = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
+    let panel = ui.Color.srgb(22u8, 21u8, 28u8, 1.0)
+    let tile = ui.Color.srgb(38u8, 35u8, 50u8, 1.0)
+
+    let root = v.style(ui.Style { bg: .Some(black), pad: ui.Insets.all(8.0) })
+    let side = v.style(ui.Style { pad: ui.Insets.xy(4.0, 12.0) })
+    let main = v.style(ui.Style { bg: .Some(panel), radius: 12.0, pad: ui.Insets.all(28.0) })
+    let hello = v.style(ui.Style { color: .Some(white), font: ui.Font.sized(18.0, 0u8) })
+    let name = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(36.0, 0u8) })
+    let sub = v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(12.0, 0u8) })
+    let head = v.style(ui.Style { color: .Some(white), font: ui.Font.sized(22.0, 0u8) })
+    let play = v.style(ui.Style { bg: .Some(violet), color: .Some(black), radius: 8.0, pad: ui.Insets.xy(44.0, 9.0) })
+    let icon = v.style(ui.Style { color: .Some(violet), font: ui.Font.sized(22.0, 0u8), pad: ui.Insets.all(6.0) })
+
+    v.row("root", ui.Box { h: .Fill, gap: 8.0, style: root }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(40.0), h: .Fill, gap: 16.0, align: .Center, style: side }) { mut v =>
+            v.text("logo", "◒", icon)
+            v.text("home", "⌂", icon)
         }
-        for i in 0..s.names.len() {
-            v.row_ix(i, ui.Box { style: card }) { mut v =>
-                v.on_click(.Pick(i))
-                v.label("${s.names[i]}")
+        v.col("main", ui.Box { h: .Fill, gap: 8.0, style: main }) { mut v =>
+            v.text("hello", "WELCOME BACK", hello)
+            v.text("player", "PLAYER", name)
+            if s.names.len() > 0 {
+                v.text("current", "${s.names[s.selected]}", sub)
+                v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+                    v.row("play", ui.Box { w: .Hug, style: play }) { mut v =>
+                        v.on_click(.Play)
+                        v.label("▶  Play")
+                    }
+                }
+            }
+            if s.note { v.text("note", "Launching isn't supported in this preview yet.", sub) }
+            v.spacer("gap", .Fixed(1.0), .Fixed(100.0))
+            v.text("title", "Your Instances", head)
+            if s.names.len() == 0 { v.text("none", "No instances found.", sub) }
+            for r in 0..((s.names.len() + 3) / 4) {
+                v.row_ix(r, ui.Box { gap: 10.0 }) { mut v =>
+                    for i in (r * 4)..(r * 4 + 4) {
+                        if i < s.names.len() {
+                            let border = if i == s.selected { violet } else { tile }
+                            let card = v.style(ui.Style { bg: .Some(tile), hover_bg: .Some(panel), radius: 8.0, border_w: 2.0, border: .Some(border), pad: ui.Insets.all(10.0), color: .Some(white) })
+                            v.col_ix(i, ui.Box { w: .Fixed(170.0), h: .Fixed(96.0), justify: .End, style: card }) { mut v =>
+                                v.on_click(.Pick(i))
+                                v.label("${s.names[i]}")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -40,7 +77,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Pick(i) => s.selected = i
+        .Pick(i) => {
+            s.selected = i
+            s.note = false
+        }
+        .Play => s.note = true
     }
     move cmds
 }

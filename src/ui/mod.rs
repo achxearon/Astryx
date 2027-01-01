@@ -13,6 +13,8 @@ mod logs;
 pub(crate) mod motion;
 pub(crate) use logs::LogState;
 mod mods;
+#[cfg(target_os = "linux")]
+mod music;
 mod new_instance;
 mod onboarding;
 mod packs;

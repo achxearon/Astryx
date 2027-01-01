@@ -58,7 +58,7 @@ fn title(painter: &egui::Painter, text: &str, pos: egui::Pos2, cap: f32, width: 
 }
 
 /// Right-click actions, which the design has no buttons for.
-fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<String>, copy: &mut Option<String>, new: &mut bool, import: &mut bool) {
+fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<String>, copy: &mut Option<String>, new: &mut bool, import: &mut bool, delete: &mut Option<String>) {
     response.context_menu(|ui| {
         if let Some(dir) = dir {
             if ui.button("Manage").clicked() {
@@ -77,6 +77,14 @@ fn actions(response: &egui::Response, dir: Option<&String>, manage: &mut Option<
         if ui.button("Import modpack").clicked() {
             *import = true;
             ui.close_menu();
+        }
+        if let Some(dir) = dir {
+            ui.separator();
+            let label = RichText::new("Delete instance").color(Color32::from_rgb(240, 120, 120));
+            if ui.button(label).clicked() {
+                *delete = Some(dir.clone());
+                ui.close_menu();
+            }
         }
     });
 }
@@ -167,6 +175,7 @@ impl NebulaApp {
         let dir = selected.as_ref().map(|i| i.dir.clone());
         let (mut manage, mut go_new, mut go_import) = (None, false, false);
         let mut copy: Option<String> = None;
+        let mut delete: Option<String> = None;
         let (mut pick, mut launch) = (None, None);
 
         let player = self.session.as_ref().map_or_else(|| "Player".to_string(), |v| v.name.clone()).to_uppercase();
@@ -211,7 +220,7 @@ impl NebulaApp {
                 None => go_new = true,
             }
         }
-        actions(&play, dir.as_ref(), &mut manage, &mut copy, &mut go_new, &mut go_import);
+        actions(&play, dir.as_ref(), &mut manage, &mut copy, &mut go_new, &mut go_import, &mut delete);
 
         let rect = Rect::from_min_max(top(212.0, 138.0), top(256.0, 170.0));
         let more = ui
@@ -324,7 +333,7 @@ impl NebulaApp {
             } else if card.clicked() {
                 pick = Some(inst.dir.clone());
             }
-            actions(&card, Some(&inst.dir), &mut manage, &mut copy, &mut go_new, &mut go_import);
+            actions(&card, Some(&inst.dir), &mut manage, &mut copy, &mut go_new, &mut go_import, &mut delete);
             card.on_hover_text("Double-click to launch");
         }
 
@@ -340,6 +349,10 @@ impl NebulaApp {
                     crate::instance::duplicate(&source, progress).map(|_| "Instance duplicated.".to_string())
                 });
             }
+        }
+        // The confirmation window does the deleting.
+        if delete.is_some() {
+            self.delete_dir = delete;
         }
         if let Some(dir) = manage {
             self.open_detail(dir);

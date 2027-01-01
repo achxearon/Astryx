@@ -377,6 +377,14 @@ impl NebulaApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            let y = 248.0 + info.jump.len() as f32 * 52.0 + 26.0;
+            heading(top(72.0, y), "Now playing");
+            let rect = Rect::from_min_max(top(72.0, y + 18.0), top(432.0, y + 70.0));
+            super::music::card(ui, ctx, &painter, rect, s);
+        }
+
         // Patch notes, against the right edge.
         if !self.dash.news.is_empty() {
             heading(right(0.0, 230.0), "What's new");

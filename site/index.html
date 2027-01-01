@@ -74,6 +74,12 @@ section{padding:48px 0}
 .tags b{background:#55555c;color:#fff}
 .tags i{background:#6e63c9;color:#fff}
 .shot{margin-bottom:40px}
+#news-title{margin-top:16px}
+#news-body{white-space:pre-line;max-width:70ch;margin:8px 0 20px;overflow-wrap:anywhere}
+.faq{margin-top:24px;border-top:1px solid #28282e}
+details{border-bottom:1px solid #28282e}
+summary{cursor:pointer;padding:16px 0;font-weight:600}
+details p{padding-bottom:16px}
   </style>
 </head>
 <body>
@@ -118,6 +124,8 @@ section{padding:48px 0}
 <div class="dls"><div class="dl"><div><h3>Linux</h3><p class="muted">AppImage, x86_64. Run <code>chmod +x Astryx-x86_64.AppImage</code>, then launch.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-x86_64.AppImage">Download AppImage</a></div>
 <div class="dl"><div><h3>Windows</h3><p class="muted">Portable executable, x86_64. Unsigned: if SmartScreen appears, choose More info, then Run anyway.</p></div><a class="btn" href="https://github.com/achxearon/Astryx/releases/latest/download/Astryx-windows-x86_64.exe">Download for Windows</a></div></div>
 </section></div>
+<div class="line" id="news-wrap" hidden><section class="wrap"><h2>What’s new</h2><p class="muted" id="news-title"></p><p id="news-body"></p><a class="btn" id="news-link" href="https://github.com/achxearon/Astryx/releases">Release notes</a></section></div>
+<div class="line"><section class="wrap" id="faq"><h2>FAQ</h2><div class="faq"><details><summary>Is Astryx free?</summary><p class="muted">Yes. It is open source under the MIT license.</p></details><details><summary>Do I need to install Java?</summary><p class="muted">No. Astryx selects or downloads the appropriate Java version for you.</p></details><details><summary>Can I use an offline account?</summary><p class="muted">Yes, for singleplayer and offline-mode servers.</p></details><details><summary>Why does Windows show a warning?</summary><p class="muted">The executable is unsigned. In SmartScreen, choose More info, then Run anyway.</p></details></div></section></div>
 </main>
 <div class="line"><footer class="wrap muted"><span>© 2027 achxearon · Not affiliated with Mojang or Microsoft.</span><a href="https://github.com/achxearon/Astryx/releases/latest">Releases</a></footer></div>
 </div>
@@ -173,6 +181,20 @@ section{padding:48px 0}
     fetch("https://api.github.com/repos/achxearon/Astryx/languages")
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((r) => { document.getElementById("languages").textContent = Object.keys(r).slice(0, 3).join(" | ") || "Rust | HTML"; })
+      .catch(() => {});
+  </script>
+  <script>
+    fetch("https://api.github.com/repos/achxearon/Astryx/releases?per_page=10")
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((list) => {
+        const r = list.find((x) => !x.prerelease && !x.draft);
+        if (!r || !r.body) return;
+        const text = r.body.replace(/^#+\s*/gm, "").replace(/[*`]/g, "").trim();
+        document.getElementById("news-title").textContent = r.tag_name + " · " + new Date(r.published_at).toLocaleDateString("en", { dateStyle: "medium" });
+        document.getElementById("news-body").textContent = text.length > 500 ? text.slice(0, 500).trimEnd() + "…" : text;
+        document.getElementById("news-link").href = r.html_url;
+        document.getElementById("news-wrap").hidden = false;
+      })
       .catch(() => {});
   </script>
 </body>

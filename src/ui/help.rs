@@ -2,6 +2,7 @@ use super::*;
 
 const SITE: &str = "https://astryxlauncher.xyz.ci";
 const REPO: &str = "https://github.com/achxearon/Astryx";
+const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
 
 /// One card row: a title and a line of text, with a button on the right.
 fn help_row(ui: &mut egui::Ui, title: &str, text: &str, button: &str) -> bool {
@@ -52,6 +53,16 @@ impl NebulaApp {
                 .color(MUTED)
                 .size(12.0),
         );
+        ui.add_space(20.0);
+        ui.label(RichText::new("Changelog").size(18.0).strong());
+        for line in CHANGELOG.lines() {
+            if let Some(version) = line.strip_prefix("## ") {
+                ui.add_space(12.0);
+                ui.label(RichText::new(version).size(14.0).strong());
+            } else if let Some(item) = line.strip_prefix("- ") {
+                ui.label(RichText::new(format!("• {item}")).color(MUTED).size(13.0));
+            }
+        }
     }
 
     pub(crate) fn patch_ui(&mut self, ui: &mut egui::Ui) {
